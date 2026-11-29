@@ -111,34 +111,21 @@ foreach(src ${MEMORY_TESTS})
 endforeach()
 
 #-- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
-#stress / — stress tests(explicit list of new doctest files; old files
-#removed once transition complete)
+# stress — stress tests (auto-discovered; the whole suite is doctest-based now)
 #-- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
-set(EMHASH_NEW_STRESS_TESTS
-    test_stress_all
-    test_highload
-    test_bad_hash
-    test_reserve_fix
-    test_million_stress
-    test_complex_conditions
-)
-foreach(name ${EMHASH_NEW_STRESS_TESTS})
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/stress/${name}.cpp")
-        emhash_add_test(${name} "stress/${name}.cpp")
-    endif()
+file(GLOB STRESS_TESTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/stress/*.cpp")
+foreach(src ${STRESS_TESTS})
+    get_filename_component(name ${src} NAME_WE)
+    emhash_add_test(${name} ${src})
 endforeach()
 
 #-- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
-# attack — hash attack tests (explicit list of new doctest files)
+# attack — hash attack tests (auto-discovered, built with EMH_SAFE_PSL)
 #-- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
-set(EMHASH_NEW_ATTACK_TESTS
-    test_hash_attack
-    test_collision_hardening
-)
-foreach(name ${EMHASH_NEW_ATTACK_TESTS})
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/attack/${name}.cpp")
-        emhash_add_attack_test(${name} "attack/${name}.cpp")
-    endif()
+file(GLOB ATTACK_TESTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/attack/*.cpp")
+foreach(src ${ATTACK_TESTS})
+    get_filename_component(name ${src} NAME_WE)
+    emhash_add_attack_test(${name} ${src})
 endforeach()
 
 #-- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
