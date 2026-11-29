@@ -53,7 +53,7 @@
 #define EMH_UNLIKELY(condition) __builtin_expect(!!(condition), 0)
 #elif defined(_MSC_VER) && (_MSC_VER >= 1920)
 #define EMH_LIKELY(condition) ((condition) ? ((void)__assume(condition), 1) : 0)
-#define EMH_UNLIKELY(condition) ((condition) ? 1 : ((void)__assume(!condition), 0))
+#define EMH_UNLIKELY(condition) ((condition) ? 1 : ((void)__assume(!(condition)), 0))
 #else
 #define EMH_LIKELY(condition) (condition)
 #define EMH_UNLIKELY(condition) (condition)
@@ -127,8 +127,10 @@ private:
     using htype = HashSet<KeyT, HashT, EqT>;
 
 public:
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wshadow"
+#endif
 #if EMH_SIZE_TYPE_BIT == 64
     using size_t = uint64_t;
 #elif EMH_SIZE_TYPE_BIT == 16
@@ -136,7 +138,9 @@ public:
 #else
     using size_t = uint32_t;
 #endif
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic pop
+#endif
 
     using value_type = KeyT;
     using reference = KeyT&;
@@ -845,14 +849,18 @@ private:
     }
 
 private:
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wshadow"
+#endif
     enum State : uint8_t {
         EFILLED = 0, // Is set with key/value
         EDELETE = 3, // Is inside a search-chain, but is empty
         EEMPTY = 1,  // Never been touched empty
     };
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic pop
+#endif
 
     // Empty functors share their byte (and the struct's tail padding) via
     // [[no_unique_address]], so they do not push the pointers past 8 bytes of padding.

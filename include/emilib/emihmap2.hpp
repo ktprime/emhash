@@ -122,10 +122,14 @@ private:
     using PairAllocTraits = std::allocator_traits<PairAlloc>;
 
 public:
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wshadow"
+#endif
     using size_t = uint32_t; // intentionally shadows global size_t for 32-bit compact storage
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic pop
+#endif
     using value_type = PairT;
     using reference = PairT&;
     using const_reference = const PairT&;

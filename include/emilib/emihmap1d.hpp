@@ -125,10 +125,14 @@ private:
     static constexpr uint32_t MXLOAD_FACTOR = 5; // max_load = 5 / 6
 
 public:
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wshadow"
+#endif
     using size_t = uint32_t;
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic pop
+#endif
 
     using value_type = PairT;
     using reference = PairT&;
