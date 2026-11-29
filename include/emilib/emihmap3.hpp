@@ -1,4 +1,4 @@
-﻿// LICENSE:
+// LICENSE:
 // version 1.2.0
 // https://github.com/ktprime/emhash/blob/master/include/emilib/emihmap3.hpp
 //

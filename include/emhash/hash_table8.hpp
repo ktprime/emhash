@@ -1238,6 +1238,15 @@ public:
 #endif
     }
 
+    // Cheap-key test: key equality is a byte compare, so evaluating _eq
+    // unconditionally (to fold the EMH_EQHASH tag check into one branch)
+    // costs nothing. For expensive keys (e.g. std::string) the tag check must
+    // stay a short-circuit guard that skips _eq on mismatch.
+    static constexpr bool is_trivial_eq_key() {
+        return std::is_integral<KeyT>::value || std::is_pointer<KeyT>::value || std::is_floating_point<KeyT>::value ||
+               (std::is_trivially_copyable<KeyT>::value && sizeof(KeyT) <= 16);
+    }
+
     void clearkv() {
         if (need_explicit_dtor()) {
             while (_num_filled--)
@@ -1822,9 +1831,17 @@ private:
         }
 
         const auto slot = idx.slot & _mask;
-        if (EMH_EQHASH(bucket, key_hash))
+        if constexpr (is_trivial_eq_key()) {
+            // Bitwise fold of tag check and key compare: one exit branch
+            // (setcc-friendly) instead of two nested branches. Safe because a
+            // tag mismatch with an equal key cannot happen for a consistent
+            // hasher, so forcing _eq never changes the result.
+            if (EMH_EQHASH(bucket, key_hash) & _eq(key, _pairs[slot].first))
+                return bucket;
+        } else if (EMH_EQHASH(bucket, key_hash)) {
             if (EMH_LIKELY(_eq(key, _pairs[slot].first)))
                 return bucket;
+        }
 
         // check current bucket_key is in main bucket or not
         const auto kmain = hash_bucket(_pairs[slot].first);
@@ -1837,7 +1854,11 @@ private:
         // find next linked bucket and check key
         while (true) {
             const auto eslot = _index[next_bucket].slot & _mask;
-            if (EMH_EQHASH(next_bucket, key_hash)) {
+            if constexpr (is_trivial_eq_key()) {
+                // same bitwise fold as the main-bucket check above
+                if (EMH_EQHASH(next_bucket, key_hash) & _eq(key, _pairs[eslot].first))
+                    return next_bucket;
+            } else if (EMH_EQHASH(next_bucket, key_hash)) {
                 if (EMH_LIKELY(_eq(key, _pairs[eslot].first)))
                     return next_bucket;
             }

@@ -1,4 +1,4 @@
-﻿// version 0.1.0
+// version 0.1.0
 // https://github.com/ktprime/emhash/blob/master/hash_table9.hpp
 //
 // Licensed under the MIT License <http://opensource.org/licenses/MIT>.

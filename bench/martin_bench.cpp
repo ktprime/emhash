@@ -540,6 +540,7 @@ template <typename HMAP, bool unique = false> static void bench_AccidentallyQuad
     for (size_t n = 0; n < 10'000'000; ++n) {
         hmap[static_cast<int>(rng())];
     }
+    double t_insert = now2sec() - nows;
     verify(9988513 == hmap.size(), "AccidentallyQuadratic distinct count");
 
     // bench.beginMeasure("iterate");
@@ -547,6 +548,7 @@ template <typename HMAP, bool unique = false> static void bench_AccidentallyQuad
     for (auto const& kv : hmap) {
         sum += (uint64_t)kv.first + (uint64_t)kv.second;
     }
+    double t_iterate = now2sec() - nows - t_insert;
     verify(sum == UINT64_C(18446739465311920326), "AccidentallyQuadratic iteration sum");
 
 #if CXX17
@@ -558,9 +560,16 @@ template <typename HMAP, bool unique = false> static void bench_AccidentallyQuad
         else
             map2.emplace(kv.first, kv.second);
     }
+    double t_copy = now2sec() - nows - t_insert - t_iterate;
     verify(hmap.size() == map2.size(), "AccidentallyQuadratic copy size");
 #endif
-    printf(" time %7.2f s\n", now2sec() - nows);
+    printf(" insert %7.2f, iterate %6.2f, copy %7.2f, total %7.2f s\n", t_insert, t_iterate,
+#if CXX17
+           t_copy,
+#else
+           0.0,
+#endif
+           now2sec() - nows);
     {
         BenchResult r;
         r.test_name = "AccidentallyQuadratic";
@@ -599,6 +608,8 @@ template <typename HMAP> static void bench_InsertEraseBegin() {
 
         printf("\n\t\t        %.2f loadf = %.2f mapsize = %d time %7.2f s", ((double)max_n / 1000000.0),
                hmap.load_factor(), (int)hmap.size(), now2sec() - starts);
+        // NOTE: no cross-map size check here -- erase(begin()) targets depend on
+        // iteration order, so the surviving key set legitimately differs per map.
         max_n *= 5;
     }
 
@@ -658,6 +669,9 @@ template <typename HMAP> static void bench_InsertEraseContinue() {
 
         printf("\n\t\t        %.2f loadf = %.2f mapsize = %d time %7.2f", ((double)max_n / 1000000.0),
                hmap.load_factor(), (int)hmap.size(), now2sec() - starts);
+        // NOTE: no cross-map size check here -- find/begin erase targets depend on
+        // iteration order, so the surviving key set legitimately differs per map
+        // (verified: h7=6498905 vs emilib2=6498733 at the 19.6M tier).
         max_n *= 7;
     }
 
@@ -1473,7 +1487,7 @@ template <typename HMAP> static void bench_randomEraseString(HMAP&) {
     total_erased += runInsertEraseString<HMAP>(20000000, 7, 0xfffff);
     total_erased += runInsertEraseString<HMAP>(20000000, 8, 0xfffff);
     total_erased += runInsertEraseString<HMAP>(20000000, 13, 0xfffff);
-    { runInsertEraseString<HMAP>(10000000, 24, 0xfffff); }
+    total_erased += runInsertEraseString<HMAP>(10000000, 24, 0xfffff);
     total_erased += runInsertEraseString<HMAP>(12000000, 100, 0x4ffff);
     total_erased += runInsertEraseString<HMAP>(8000000, 200, 0x3ffff);
     total_erased += runInsertEraseString<HMAP>(6000000, 1000, 0x7ffff);
@@ -1545,8 +1559,10 @@ static uint64_t randomFindInternal(size_t numRandom, uint64_t bitMask, const siz
         } while (i < numInserts);
     }
 
-    (void)num_found;
-    return (uint64_t)hmap.size();
+    // Sink both the find outcome and the final size: returning only hmap.size()
+    // let gcc prove the count() loop side-effect-free and delete it entirely
+    // (small maps' count fully inlines), reporting 0.00s for cached stages.
+    return num_found ^ (uint64_t)hmap.size() << 32;
 }
 
 template <typename HMAP> static void bench_IterateIntegers(HMAP& hmap) {

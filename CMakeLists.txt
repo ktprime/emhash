@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.20)
 
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" EMHASH_VERSION LIMIT_COUNT 1)
 project(emhash VERSION ${EMHASH_VERSION} LANGUAGES CXX
@@ -125,11 +125,6 @@ if(WITH_BENCHMARKS)
     emhash_add_bench(cbench  comprehensive_bench.cpp)
     emhash_add_bench(bs      bstring.cpp)
     emhash_add_bench(bi      buint64.cpp)
-    emhash_add_bench(fbench  fbench.cpp)
-    emhash_add_bench(hbench  hbench.cpp)
-    emhash_add_bench(zbench  zhash_bench.cc)
-    emhash_add_bench(jbench  hash_join2.cpp)
-    target_link_libraries(jbench PRIVATE OpenMP::OpenMP_CXX)
 
     # Canonical, reproducible benchmark harness + paired A/B comparison runner.
     # Self-contained target; see bench/framework/README.md.
