@@ -344,7 +344,6 @@ The [bench/framework/](bench/framework/) directory provides `emhash_bench` — a
 zero-dependency single-workload harness with a paired A/B runner (`ab.sh` /
 `ab.ps1`) for layout-noise-free regression evidence.
 
-Historical performance charts from mid-2026 runs are archived in `docs/images/`.
 Current numbers live in [Performance Overview](docs/performance.md).
 
 ---

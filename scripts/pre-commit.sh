@@ -22,7 +22,7 @@ INVALID=""
 for file in $STAGED_FILES; do
     # Skip third-party files
     case "$file" in
-        thirdparty/*|bench/tsl_bench/*|bench/qc-core/*|bench/boost_bench/*|include/sse2neon.h)
+        thirdparty/*|bench/qc-core/*|bench/boost_bench/*|include/sse2neon.h)
             continue ;;
     esac
 
