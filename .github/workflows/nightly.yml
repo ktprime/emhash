@@ -1,0 +1,361 @@
+name: Nightly
+
+# Checks that are too slow, noisy or non-blocking for every pull request:
+# MSan, coverage, performance regression, C++26, TSan and API docs.
+# Runs daily on the default branch; can also be triggered manually.
+
+on:
+  schedule:
+    - cron: '0 2 * * *'  # daily 02:00 UTC
+  workflow_dispatch:
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ==========================================================================
+  # MemorySanitizer (catches uninitialized memory reads)
+  # ==========================================================================
+  msan:
+    name: MSan / Clang
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install clang and libc++
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang libc++-dev libc++abi-dev ccache
+
+      - name: Restore ccache
+        uses: ./.github/actions/ccache
+        with:
+          key: ccache-msan-${{ hashFiles('include/**/*.hpp', 'tests/**/*.cpp', 'tests/common/**/*.hpp') }}
+          restore-keys: ccache-msan-
+
+      - name: Build with MSan
+        run: |
+          source "$GITHUB_WORKSPACE/.github/test-list.sh"
+          cd tests
+          # -include msan_unpoison.hpp: force-include the stream unpoisoner
+          # so std::cout/cerr are marked initialized before doctest writes to them.
+          # Without this, MSan reports false-positive use-of-uninitialized-value
+          # because the uninstrumented libc++ runtime sets up the iostream globals.
+          MSAN_FLAGS="-std=c++17 -O1 -fsanitize=memory -fno-omit-frame-pointer -stdlib=libc++ -I../include -I. -Icommon -include msan_unpoison.hpp -fsanitize-ignorelist=common/msan-ignorelist.txt"
+          for f in test_crud test_stress_correctness test_string_keys test_small_data; do
+            ccache clang++ $MSAN_FLAGS unit/$f.cpp -o ${f}_msan
+          done
+          for src in "${MEMORY_TESTS[@]/#/memory/}"; do
+            ccache clang++ $MSAN_FLAGS "$src.cpp" -o "$(basename "$src")_msan"
+          done
+        shell: bash
+
+      - name: Run with MSan
+        run: |
+          source "$GITHUB_WORKSPACE/.github/test-list.sh"
+          cd tests
+          export MSAN_OPTIONS="suppressions=${{ github.workspace }}/.github/msan-suppressions.txt:halt_on_error=0:print_stats=1"
+          set +e
+          overall=0
+          targets=(test_crud_msan test_stress_correctness_msan test_string_keys_msan test_small_data_msan)
+          for f in "${MEMORY_TESTS[@]}"; do targets+=("${f}_msan"); done
+          for t in "${targets[@]}"; do
+            echo "=== Running ./$t ==="
+            ./$t 2>&1 | tee msan_${t}.log || true
+            rc=${PIPESTATUS[0]}
+            if [ $rc -ne 0 ]; then
+              echo "::error:: ./$t exited with code $rc"
+              overall=1
+            else
+              echo "::notice:: ./$t passed"
+            fi
+          done
+          exit $overall
+        shell: bash
+
+  # ==========================================================================
+  # Code coverage (gcov + lcov, GCC only) — 80% line coverage gate
+  # ==========================================================================
+  coverage:
+    name: Code Coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++ lcov bc ccache
+
+      - name: Restore ccache
+        uses: ./.github/actions/ccache
+        with:
+          key: ccache-coverage-${{ hashFiles('include/**/*.hpp', 'tests/**/*.cpp', 'tests/common/**/*.hpp') }}
+          restore-keys: ccache-coverage-
+
+      - name: Build with coverage
+        run: |
+          source "$GITHUB_WORKSPACE/.github/test-list.sh"
+          cd tests
+          COV="-std=c++17 -O0 -g --coverage -fprofile-arcs -ftest-coverage -I../include -I. -Icommon"
+          for src in "${FAST_TESTS[@]}"; do
+            ccache g++ $COV "$src.cpp" -o "$(basename "$src")_cov"
+          done
+          for src in "${STRESS_TESTS[@]/#/stress/}"; do
+            extra=""
+            if [[ "$src" == *complex_conditions* ]]; then extra="-pthread"; fi
+            ccache g++ $COV $extra "$src.cpp" -o "$(basename "$src")_cov"
+          done
+          for src in "${ATTACK_TESTS[@]/#/attack/}"; do
+            ccache g++ $COV -DEMH_SAFE_PSL "$src.cpp" -o "$(basename "$src")_cov"
+          done
+          # Known bug reproduction (expected to fail, run for coverage only)
+          ccache g++ $COV fuzz/reproduce_emhash8_bug.cpp -o reproduce_emhash8_bug_cov || true
+        shell: bash
+
+      - name: Run tests
+        run: |
+          source "$GITHUB_WORKSPACE/.github/test-list.sh"
+          cd tests
+          for f in "${UNIT_TESTS[@]}" "${MEMORY_TESTS[@]}" "${STRESS_TESTS[@]}" "${ATTACK_TESTS[@]}"; do
+            "./${f}_cov"
+          done
+          # Known bug reproduction (expected to fail)
+          ./reproduce_emhash8_bug_cov || true
+        shell: bash
+
+      - name: Generate coverage report
+        run: |
+          lcov --capture --directory tests --output-file coverage.info \
+               --include '${{ github.workspace }}/include/emhash/hash_*' \
+               --include '${{ github.workspace }}/include/emilib/*' \
+               --exclude '${{ github.workspace }}/include/emilib/sse2neon.h' \
+               --ignore-errors unused
+          genhtml coverage.info --output-directory coverage_html --title "emhash coverage" --num-spaces 4
+          lcov --summary coverage.info
+          COV_PERCENT=$(lcov --summary coverage.info 2>&1 | grep 'lines' | grep -oP '\d+\.\d+' | head -1)
+          FUNC_PERCENT=$(lcov --summary coverage.info 2>&1 | grep 'functions' | grep -oP '\d+\.\d+' | head -1)
+          {
+            echo "### 📊 Code Coverage Report"
+            echo ""
+            echo "| Metric | Rate |"
+            echo "|--------|------|"
+            echo "| **Lines**     | **${COV_PERCENT}%** |"
+            echo "| **Functions** | **${FUNC_PERCENT}%** |"
+            echo ""
+            echo "#### Per-File Coverage"
+            echo ""
+            echo '```'
+            lcov --list coverage.info 2>&1 | grep -E 'emhash|emilib|=====|Total'
+            echo '```'
+          } >> $GITHUB_STEP_SUMMARY
+          # 80% line coverage gate
+          echo "Line coverage: ${COV_PERCENT}% (gate: 80%)"
+          if (( $(echo "$COV_PERCENT < 80" | bc -l) )); then
+            echo "::error::Line coverage ${COV_PERCENT}% is below 80% threshold"
+            exit 1
+          fi
+          echo "Coverage gate passed"
+        shell: bash
+
+      - name: Upload coverage HTML report
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-html
+          path: coverage_html/
+          retention-days: 30
+
+      - name: Upload coverage data
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-info
+          path: coverage.info
+          retention-days: 30
+
+  # ==========================================================================
+  # Performance benchmark (g++ only) — regression check against the last
+  # baseline artifact. Informational: shared runners make a hard gate noisy.
+  # ==========================================================================
+  benchmark:
+    name: Benchmark / g++
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y g++ cmake git python3
+
+      - name: Configure with benchmarks
+        run: cmake -B build -S tests -DEMHASH_ENABLE_BENCH=ON -DCMAKE_BUILD_TYPE=Release
+        shell: bash
+
+      - name: Build benchmark
+        run: cmake --build build --target emhash_bench --config Release
+        shell: bash
+
+      - name: Run benchmark
+        run: |
+          cd build
+          ./emhash_bench --benchmark_format=console --benchmark_out=benchmark_results.json
+        shell: bash
+
+      - name: Download baseline from last successful main run
+        id: download-baseline
+        uses: dawidd6/action-download-artifact@v27
+        continue-on-error: true
+        with:
+          name: benchmark-baseline
+          path: baseline/
+          workflow: nightly.yml
+          branch: main
+
+      - name: Regression check
+        if: steps.download-baseline.outcome == 'success'
+        run: |
+          if [[ -f baseline/benchmark_results.json ]]; then
+            echo "=== Comparing against baseline ==="
+            python3 - <<'PYEOF'
+          import json, sys
+
+          with open("baseline/benchmark_results.json") as f:
+              baseline = {b["name"]: b for b in json.load(f)["benchmarks"]}
+          with open("build/benchmark_results.json") as f:
+              current = {b["name"]: b for b in json.load(f)["benchmarks"]}
+
+          regressions = []
+          THRESHOLD = 1.20  # 20% slower than baseline = regression
+
+          for name, cur in current.items():
+              if name not in baseline:
+                  print(f"[NEW] {name}: {cur['real_time']:.0f} {cur['time_unit']}")
+                  continue
+              base_time = baseline[name]["real_time"]
+              cur_time = cur["real_time"]
+              ratio = cur_time / base_time if base_time > 0 else 1.0
+              status = "OK" if ratio < THRESHOLD else "REGRESSION"
+              print(f"[{status}] {name}: {cur_time:.0f} vs {base_time:.0f} {cur['time_unit']} (ratio={ratio:.2f})")
+              if ratio >= THRESHOLD:
+                  regressions.append((name, ratio))
+
+          if regressions:
+              print(f"\n::warning::Benchmark regression detected ({len(regressions)} benchmarks >20% slower)")
+              for name, ratio in regressions:
+                  print(f"  - {name}: {ratio:.2f}x slower")
+          else:
+              print("\nNo regressions detected (threshold: 20%)")
+          PYEOF
+          else
+            echo "No baseline found, skipping regression check"
+          fi
+        shell: bash
+
+      - name: Upload benchmark results (as baseline for next run)
+        uses: actions/upload-artifact@v7
+        with:
+          name: benchmark-baseline
+          path: build/benchmark_results.json
+          retention-days: 90
+
+  # ==========================================================================
+  # C++26 (draft standard) regression. Runs inside a pinned GCC container image
+  # so the toolchain never depends on the runner distro's package set.
+  # ==========================================================================
+  cpp26:
+    name: GCC 15 / C++26
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: gcc:15
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build and run
+        run: |
+          cd tests
+          FLAGS="-std=c++26 -O2 -Wall -Wextra -Wno-unused-parameter -I../include -I. -Icommon"
+          g++ $FLAGS unit/test_crud.cpp -o test_crud_cpp26
+          g++ $FLAGS unit/test_full_api.cpp -o test_full_api_cpp26
+          g++ $FLAGS unit/test_edge_cases.cpp -o test_edge_cases_cpp26
+          g++ $FLAGS unit/test_stress_correctness.cpp -o test_stress_correctness_cpp26
+          g++ $FLAGS memory/test_string_key_leak.cpp -o test_string_key_leak_cpp26
+          g++ $FLAGS memory/test_lifecycle_audit.cpp -o test_lifecycle_audit_cpp26
+          g++ $FLAGS stress/test_stress_all.cpp -o test_stress_cpp26
+          g++ $FLAGS stress/test_million_stress.cpp -o test_million_cpp26
+          ./test_crud_cpp26
+          ./test_full_api_cpp26
+          ./test_edge_cases_cpp26
+          ./test_stress_correctness_cpp26
+          ./test_string_key_leak_cpp26
+          ./test_lifecycle_audit_cpp26
+          ./test_stress_cpp26
+          ./test_million_cpp26
+        shell: bash
+
+  # ==========================================================================
+  # TSan — only the multithreaded tests are meaningful here (emhash itself is
+  # single-threaded); test_complex_conditions exercises concurrent readers.
+  # ==========================================================================
+  tsan:
+    name: TSan / g++
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install compiler
+        run: sudo apt-get update && sudo apt-get install -y g++
+
+      - name: Build with TSan
+        run: |
+          cd tests
+          FLAGS="-std=c++17 -O1 -fsanitize=thread -fno-omit-frame-pointer -I../include -I. -Icommon"
+          g++ $FLAGS -pthread stress/test_complex_conditions.cpp -o test_tsan_complex
+          g++ $FLAGS -pthread memory/test_sanitizer.cpp -o test_tsan_sanitizer
+        shell: bash
+
+      - name: Run with TSan
+        run: |
+          cd tests
+          echo "=== TSan: test_complex_conditions ==="
+          ./test_tsan_complex
+          echo "=== TSan: test_sanitizer ==="
+          ./test_tsan_sanitizer
+        shell: bash
+
+  # ==========================================================================
+  # Doxygen API docs
+  # ==========================================================================
+  docs-build:
+    name: Doxygen API Docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install doxygen
+        run: sudo apt-get install -y doxygen
+
+      - name: Generate API documentation
+        run: |
+          mkdir -p docs/api_generated
+          doxygen docs/Doxyfile
+
+      - name: Upload Doxygen XML
+        uses: actions/upload-artifact@v7
+        with:
+          name: doxygen-xml
+          path: docs/api_generated/xml/
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Upload Doxygen HTML
+        uses: actions/upload-artifact@v7
+        with:
+          name: doxygen-html
+          path: docs/api_generated/html/
+          retention-days: 30
+          if-no-files-found: error

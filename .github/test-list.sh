@@ -2,40 +2,73 @@
 # =============================================================================
 # Shared test list for CI jobs (Single Source of Truth).
 #
-# This file defines all test targets that should be built and run across CI
-# jobs (build, asan, coverage, cmake, windows-msvc). Each job may subset the
-# list but should not add tests that are absent here.
+# This file defines all test targets that CI builds and runs. Every job that
+# needs the test list sources this file instead of inlining its own copy:
 #
-# Lists are derived from the filesystem so they cannot drift from
-# tests/CMakeLists.txt (which registers the same globs) or from the local
-# gate scripts/ci_local.sh (which also globs unit/*.cpp).
+#   source "$GITHUB_WORKSPACE/.github/test-list.sh"
+#   for f in "${UNIT_TESTS[@]}"; do ...; done
 #
-# Usage in CI:
-#   source .github/test-list.sh
-#   for src in "${UNIT_TESTS[@]}"; do
-#       $CXX $FLAGS unit/${src}.cpp -o ${src}
-#   done
+# scripts/check_ci_registration.py enforces consistency:
+#   - every tests/{unit,memory,stress,attack}/test_*.cpp must appear in the
+#     matching array below (and vice versa);
+#   - build/asan (ci.yml) and coverage/msan (nightly.yml) must consume the
+#     arrays; windows-msvc must reference all four arrays.
 #
-# Special flags: tests in ATTACK_TESTS require -DEMH_SAFE_PSL.
+# Special flags applied by the consuming jobs:
+#   ATTACK_TESTS             require -DEMH_SAFE_PSL
+#   test_complex_conditions  requires -pthread
 # =============================================================================
 
-_test_names() {
-    git ls-files "$1" | sed -e 's|.*/||' -e 's|\.cpp$||'
-}
+# Unit tests — functional correctness (doctest, fast), live in tests/unit/
+UNIT_TESTS=(
+    test_crud
+    test_full_api
+    test_copy_move
+    test_iterators
+    test_iterator_invalidation
+    test_edge_cases
+    test_string_keys
+    test_special_keys
+    test_reserve_clear
+    test_allocator
+    test_hashset
+    test_stress_correctness
+    test_small_data
+    test_api_coverage
+    test_api_contract
+    test_emilib_lifecycle
+    test_ht8_optimizations
+    test_ht8_hetero
+)
 
-# Unit tests — functional correctness (doctest, fast)
-UNIT_TESTS=( $(_test_names 'tests/unit/*.cpp') )
+# Memory tests — sanitizer + leak + lifecycle (doctest), live in tests/memory/
+MEMORY_TESTS=(
+    test_string_key_leak
+    test_lifecycle_audit
+    test_sanitizer
+)
 
-# Memory tests — sanitizer + leak + lifecycle (doctest)
-MEMORY_TESTS=( $(_test_names 'tests/memory/*.cpp') )
+# Stress tests — high-load + million-scale correctness, live in tests/stress/
+STRESS_TESTS=(
+    test_stress_all
+    test_highload
+    test_bad_hash
+    test_reserve_fix
+    test_million_stress
+    test_complex_conditions
+)
 
-# Stress tests — high-load + million-scale correctness
-STRESS_TESTS=( $(_test_names 'tests/stress/*.cpp') )
+# Attack tests — hash collision hardening (require -DEMH_SAFE_PSL), tests/attack/
+ATTACK_TESTS=(
+    test_hash_attack
+    test_collision_hardening
+)
 
-# Attack tests — hash collision hardening (require -DEMH_SAFE_PSL)
-ATTACK_TESTS=( $(_test_names 'tests/attack/*.cpp') )
-
-# Debug test — built in the build job only (kept out of sanitizer/coverage jobs)
+# Debug binary — built in the build job only (kept out of sanitizer jobs)
 DEBUG_TESTS=(
     debug_all_maps
 )
+
+# Unit + memory tests with their source dir prefixed; used by the build/asan
+# loops that compile every fast test with uniform flags.
+FAST_TESTS=( "${UNIT_TESTS[@]/#/unit/}" "${MEMORY_TESTS[@]/#/memory/}" )
