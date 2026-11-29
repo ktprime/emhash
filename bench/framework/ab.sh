@@ -2,7 +2,7 @@
 # ab.sh — paired A/B comparison runner for the emhash benchmark framework.
 #
 # Implements the methodology validated in the project's optimization handoff notes
-# (include/2026-07-08_1030-map-performance-optimization.md, "Benchmark methodology"):
+# (docs/notes/2026-07-08_1030-map-performance-optimization.md, "Benchmark methodology"):
 #
 #   1. Interleave the runs (A B A B ...) instead of running all A then all B.
 #      Same-binary repeats drift by several percent and hosts drift over minutes,

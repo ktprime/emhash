@@ -26,12 +26,18 @@ nav:
   - Performance Tracking: performance_tracking.md
   - Test Analysis: test_analysis.md
   - Examples: examples/README.md
+  - Engineering Notes:
+      - 2026-07-08 Map Performance Optimization: notes/2026-07-08_1030-map-performance-optimization.md
+      - 2026-11-23 CPU-level Optimizations: notes/2026-11-23-cpu-level-hash-map-optimizations.md
+      - 2026-11-23 Flat Hash Map Index Optimizations: notes/2026-11-23-flat-hash-map-index-optimizations.md
+      - 2026-11-28 emihmap2 Churn Analysis: notes/2026-11-28-emihmap2-churn-analysis.md
+      - 2026-11-28 lserver Issues: notes/2026-11-28-lserver-issues.md
   - Architecture Decisions:
       - Overview: adr/README.md
-      - ADR-001: C++17 Compatibility: adr/001-cpp17-compatibility.md
-      - ADR-002: SIMD Detection: adr/002-simd-detection.md
-      - ADR-003: Single Header Include: adr/003-single-header-include.md
-      - ADR-004: Open Addressing: adr/004-open-addressing.md
+      - ADR-001: Open Addressing: adr/001-use-open-addressing.md
+      - ADR-002: emhash8 Split Index: adr/002-split-index-for-emhash8.md
+      - ADR-003: No Tombstones (emhash7): adr/003-no-tombstones-emhash7.md
+      - ADR-004: Header-only: adr/004-header-only.md
       - ADR-005: Disable Prefetch: adr/005-disable-prefetch-by-default.md
       - ADR-006: Bitmask Front Layout: adr/006-bitmask-front-layout-emhash6-7.md
       - ADR-007: Swiss Table Experiment: adr/007-emihmap4-swiss-table-experiment.md

@@ -8,7 +8,7 @@ collection, `Makefile`, and the currently non-buildable `bench/emilib_bench/`).
 
 ## Why this exists
 
-The project's optimization notes (`../../include/2026-07-08_1030-map-performance-optimization.md`)
+The project's optimization notes (`../../docs/notes/2026-07-08_1030-map-performance-optimization.md`)
 document that on typical hardware a benchmark is **noisy**: same-binary repeats drift by
 several percent and a host drifts by >10% over minutes. A naïve "before then after"
 comparison therefore produces false positives/negatives every time.

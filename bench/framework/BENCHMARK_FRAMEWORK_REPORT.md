@@ -15,7 +15,7 @@
 | CI 门禁走 Google Benchmark | `tests/CMakeLists.txt` 经 `FetchContent` 拉 v1.9.4；`ci.yml` 用 `benchmark_results.json` + 20% 阈值 | 需联网，离线/沙箱环境直接失败 |
 | `bench/emilib_bench/` 是死代码 | `bench_registry.hpp` 与 `main.cpp` include 了仓库中不存在的 `emihmap2_v2.hpp` | 设计完整但无法编译 |
 | `bench/` 根目录 50+ 历史文件 | 手写 `Makefile`，无统一框架，公共头仅 `util.h` | 结果不可比、无方法学 |
-| A/B 配对方法学只存在于文档 | `include/2026-07-08_1030-map-performance-optimization.md`（handoff 文档）记录的方法学未被固化 | 方法学未沉淀，每次重做 `±8%`/`>10%` 噪声的坑 |
+| A/B 配对方法学只存在于文档 | `docs/notes/2026-07-08_1030-map-performance-optimization.md`（handoff 文档）记录的方法学未被固化 | 方法学未沉淀，每次重做 `±8%`/`>10%` 噪声的坑 |
 
 核心痛点来自 handoff 文档的测量结论：同一二进制反复运行波动 **±8%**、主机数分钟漂移 **>10%**，朴素的"改前一次性测、改后一次性测"对比**必然**产生假阳性/假阴性。
 

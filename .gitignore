@@ -127,6 +127,7 @@ dist/
 .vscode/
 .idea/
 .trae/
+.workbuddy/
 *.suo
 *.user
 *.sln.docstates
