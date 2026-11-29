@@ -169,3 +169,7 @@ bench/hashtable-bench/
 bench/kudb3/
 bench/mem-meta-kv-benchmark/
 bench/udb3/
+
+# Local translated article copies (kept out of the repo)
+/高性能C++哈希表的索引结构-中文翻译.html
+/高性能C++哈希表的索引结构-中文翻译.md
