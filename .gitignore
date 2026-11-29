@@ -30,7 +30,7 @@ build_verify/
 build-vs/
 vsbuild/
 bench/bin/
-bench/framework/build_single/
+bench/framework/build_single*/
 .cache/
 build_log.txt
 
