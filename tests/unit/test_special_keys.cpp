@@ -14,7 +14,7 @@
 // ============================================================================
 #define FloatMaps                                                                                                      \
     map5<float, int>, map6<float, int>, map7<float, int>, map8<float, int>, imap1<float, int>, imap2<float, int>,      \
-        imap3<float, int>
+        imap3<float, int>, imap4<float, int>
 
 TEST_CASE_TEMPLATE("float key basic + NaN + infinity", Map, FloatMaps) {
     Map m;
@@ -42,7 +42,7 @@ TEST_CASE_TEMPLATE("float key basic + NaN + infinity", Map, FloatMaps) {
 #define MoveMaps                                                                                                       \
     map5<int, std::unique_ptr<int>>, map6<int, std::unique_ptr<int>>, map7<int, std::unique_ptr<int>>,                 \
         map8<int, std::unique_ptr<int>>, imap1<int, std::unique_ptr<int>>, imap2<int, std::unique_ptr<int>>,           \
-        imap3<int, std::unique_ptr<int>>
+        imap3<int, std::unique_ptr<int>>, imap4<int, std::unique_ptr<int>>
 
 TEST_CASE_TEMPLATE("move-only value insert and move ctor", Map, MoveMaps) {
     Map m;
@@ -77,7 +77,7 @@ struct LargeValue {
 
 #define LargeMaps                                                                                                      \
     map5<int, LargeValue>, map6<int, LargeValue>, map7<int, LargeValue>, map8<int, LargeValue>,                        \
-        imap1<int, LargeValue>, imap2<int, LargeValue>, imap3<int, LargeValue>
+        imap1<int, LargeValue>, imap2<int, LargeValue>, imap3<int, LargeValue>, imap4<int, LargeValue>
 
 TEST_CASE_TEMPLATE("large value type", Map, LargeMaps) {
     Map m;
@@ -111,7 +111,7 @@ int CountedDtor::s_count = 0;
 
 #define CountedMaps                                                                                                    \
     map5<int, CountedDtor>, map6<int, CountedDtor>, map7<int, CountedDtor>, map8<int, CountedDtor>,                    \
-        imap1<int, CountedDtor>, imap2<int, CountedDtor>, imap3<int, CountedDtor>
+        imap1<int, CountedDtor>, imap2<int, CountedDtor>, imap3<int, CountedDtor>, imap4<int, CountedDtor>
 
 TEST_CASE_TEMPLATE("non-trivial destructor value cleanup", Map, CountedMaps) {
     CountedDtor::s_count = 0;

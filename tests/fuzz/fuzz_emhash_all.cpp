@@ -19,6 +19,7 @@
 #include "emhash/hash_table6.hpp"
 #include "emhash/hash_table7.hpp"
 #include "emhash/hash_table8.hpp"
+#include "emhash/hash_table9.hpp"
 #include "emhash/hash_set8.hpp"
 
 // ============================================================================
@@ -63,7 +64,8 @@ static std::vector<Op> parse_ops(const uint8_t* data, size_t size) {
 // Fuzz a single HashMap type against oracle
 // ============================================================================
 template <typename MapT> static void fuzz_map(const std::vector<Op>& ops) {
-    MapT m(2, 0.8f);
+    MapT m(2);
+    m.max_load_factor(0.8f);
     std::unordered_map<int, int> ref;
 
     for (const auto& op : ops) {
@@ -106,7 +108,9 @@ template <typename MapT> static void fuzz_map(const std::vector<Op>& ops) {
             ref.clear();
             break;
         case OP_RESERVE:
-            m.reserve(static_cast<size_t>(std::max(1, op.value)));
+            // Bound the request: an arbitrary int32 would ask for gigabytes
+            // and only exercises the allocator, not the table logic.
+            m.reserve(std::min<size_t>(static_cast<size_t>(std::max(1, op.value)), 1u << 16));
             break;
         case OP_EMPLACE: {
             auto er = m.emplace(op.key, op.value);
@@ -173,7 +177,7 @@ template <typename SetT> static void fuzz_set(const std::vector<Op>& ops) {
             ref.clear();
             break;
         case OP_RESERVE:
-            s.reserve(static_cast<size_t>(std::max(1, op.value)));
+            s.reserve(std::min<size_t>(static_cast<size_t>(std::max(1, op.value)), 1u << 16));
             break;
         case OP_ITERATE: {
             size_t count = 0;
@@ -208,7 +212,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         return 0;
 
     // Cycle through implementations based on first byte
-    uint8_t selector = data[0] % 5;
+    uint8_t selector = data[0] % 6;
     switch (selector) {
     case 0:
         fuzz_map<emhash5::HashMap<int, int>>(ops);
@@ -223,6 +227,9 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         fuzz_map<emhash8::HashMap<int, int>>(ops);
         break;
     case 4:
+        fuzz_map<emhash9::HashMap<int, int>>(ops);
+        break;
+    default:
         fuzz_set<emhash8::HashSet<int>>(ops);
         break;
     }

@@ -27,9 +27,11 @@
 #include "emhash/hash_table6.hpp"
 #include "emhash/hash_table7.hpp"
 #include "emhash/hash_table8.hpp"
+#include "emhash/hash_table9.hpp"
 #include "emilib/emihmap1.hpp"
 #include "emilib/emihmap2.hpp"
 #include "emilib/emihmap3.hpp"
+#include "emilib/emihmap4.hpp"
 
 // =============================================================================
 // Test utilities
@@ -733,10 +735,14 @@ int main() {
     // Test emhash8
     run_all_tests<emhash8::HashMap<int, int>>("emhash8::HashMap");
 
+    // Test emhash9
+    run_all_tests<emhash9::HashMap<int, int>>("emhash9::HashMap");
+
     // Test emilib (from emihmap1.hpp)
     run_all_tests<emilib::HashMap<int, int>>("emilib::HashMap (emihmap1)");
     run_all_tests<emilib2::HashMap<int, int>>("emilib2::HashMap (emihmap2)");
     run_all_tests<emilib3::HashMap<int, int>>("emilib3::HashMap (emihmap3)");
+    run_all_tests<emilib4::HashMap<int, int>>("emilib4::HashMap (emihmap4)");
 
     // Summary
     printf("\n");

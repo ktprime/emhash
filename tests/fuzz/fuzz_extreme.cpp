@@ -15,9 +15,11 @@
 #include "emhash/hash_table6.hpp"
 #include "emhash/hash_table7.hpp"
 #include "emhash/hash_table8.hpp"
+#include "emhash/hash_table9.hpp"
 #include "emilib/emihmap1.hpp"
 #include "emilib/emihmap2.hpp"
 #include "emilib/emihmap3.hpp"
+#include "emilib/emihmap4.hpp"
 
 // ============================================================================
 // Extreme scenario 1: reserve(1) + random inserts (tiny-table kickout)
@@ -61,7 +63,9 @@ template <typename MapT> static void fuzz_high_lf(const uint8_t* data, size_t si
         int32_t raw;
         memcpy(&raw, data + i, 4);
         i += 4;
-        int key = raw * 64; // force collision
+        // Keep low 6 bits zero to force collisions, but mask the input first so
+        // the multiply cannot overflow int (UBSan would flag the harness itself).
+        int key = static_cast<int>(static_cast<uint32_t>(raw) & 0x01FFFFFFu) * 64;
         m[key] = ops;
         ref[key] = ops;
         ++ops;
@@ -113,14 +117,14 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         return 0;
 
     uint8_t scenario = data[0] % 3;
-    uint8_t impl = data[1] % 7;
+    uint8_t impl = data[1] % 9;
     const uint8_t* payload = data + 2;
     size_t payload_size = size - 2;
 
-    // Dispatch: scenario × implementation (selector = scenario*7 + impl, 0..20)
-    int selector = scenario * 7 + impl;
+    // Dispatch: scenario × implementation (selector = scenario*9 + impl, 0..26)
+    int selector = scenario * 9 + impl;
     switch (selector) {
-    // Scenario 0: reserve(1) — impls 0..6
+    // Scenario 0: reserve(1) — impls 0..8
     case 0:
         fuzz_reserve1<emhash5::HashMap<int, int>>(payload, payload_size);
         break;
@@ -134,57 +138,75 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         fuzz_reserve1<emhash8::HashMap<int, int>>(payload, payload_size);
         break;
     case 4:
-        fuzz_reserve1<emilib::HashMap<int, int>>(payload, payload_size);
+        fuzz_reserve1<emhash9::HashMap<int, int>>(payload, payload_size);
         break;
     case 5:
-        fuzz_reserve1<emilib2::HashMap<int, int>>(payload, payload_size);
+        fuzz_reserve1<emilib::HashMap<int, int>>(payload, payload_size);
         break;
     case 6:
+        fuzz_reserve1<emilib2::HashMap<int, int>>(payload, payload_size);
+        break;
+    case 7:
         fuzz_reserve1<emilib3::HashMap<int, int>>(payload, payload_size);
         break;
-    // Scenario 1: high LF — impls 0..6
-    case 7:
+    case 8:
+        fuzz_reserve1<emilib4::HashMap<int, int>>(payload, payload_size);
+        break;
+    // Scenario 1: high LF — impls 0..8
+    case 9:
         fuzz_high_lf<emhash5::HashMap<int, int>>(payload, payload_size);
         break;
-    case 8:
+    case 10:
         fuzz_high_lf<emhash6::HashMap<int, int>>(payload, payload_size);
         break;
-    case 9:
+    case 11:
         fuzz_high_lf<emhash7::HashMap<int, int>>(payload, payload_size);
         break;
-    case 10:
+    case 12:
         fuzz_high_lf<emhash8::HashMap<int, int>>(payload, payload_size);
         break;
-    case 11:
+    case 13:
+        fuzz_high_lf<emhash9::HashMap<int, int>>(payload, payload_size);
+        break;
+    case 14:
         fuzz_high_lf<emilib::HashMap<int, int>>(payload, payload_size);
         break;
-    case 12:
+    case 15:
         fuzz_high_lf<emilib2::HashMap<int, int>>(payload, payload_size);
         break;
-    case 13:
+    case 16:
         fuzz_high_lf<emilib3::HashMap<int, int>>(payload, payload_size);
         break;
-    // Scenario 2: churn — impls 0..6
-    case 14:
+    case 17:
+        fuzz_high_lf<emilib4::HashMap<int, int>>(payload, payload_size);
+        break;
+    // Scenario 2: churn — impls 0..8
+    case 18:
         fuzz_churn<emhash5::HashMap<int, int>>(payload, payload_size);
         break;
-    case 15:
+    case 19:
         fuzz_churn<emhash6::HashMap<int, int>>(payload, payload_size);
         break;
-    case 16:
+    case 20:
         fuzz_churn<emhash7::HashMap<int, int>>(payload, payload_size);
         break;
-    case 17:
+    case 21:
         fuzz_churn<emhash8::HashMap<int, int>>(payload, payload_size);
         break;
-    case 18:
+    case 22:
+        fuzz_churn<emhash9::HashMap<int, int>>(payload, payload_size);
+        break;
+    case 23:
         fuzz_churn<emilib::HashMap<int, int>>(payload, payload_size);
         break;
-    case 19:
+    case 24:
         fuzz_churn<emilib2::HashMap<int, int>>(payload, payload_size);
         break;
-    case 20:
+    case 25:
         fuzz_churn<emilib3::HashMap<int, int>>(payload, payload_size);
+        break;
+    case 26:
+        fuzz_churn<emilib4::HashMap<int, int>>(payload, payload_size);
         break;
     default:
         break;

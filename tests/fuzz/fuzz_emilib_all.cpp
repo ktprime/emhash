@@ -15,6 +15,7 @@
 #include "emilib/emihmap1.hpp"
 #include "emilib/emihmap2.hpp"
 #include "emilib/emihmap3.hpp"
+#include "emilib/emihmap4.hpp"
 
 // ============================================================================
 // Operation stream parsed from fuzzer input
@@ -100,7 +101,9 @@ template <typename MapT> static void fuzz_map(const std::vector<Op>& ops) {
             ref.clear();
             break;
         case OP_RESERVE:
-            m.reserve(static_cast<size_t>(std::max(1, op.value)));
+            // Bound the request: an arbitrary int32 would ask for gigabytes
+            // and only exercises the allocator, not the table logic.
+            m.reserve(std::min<size_t>(static_cast<size_t>(std::max(1, op.value)), 1u << 16));
             break;
         case OP_EMPLACE: {
             auto er = m.emplace(op.key, op.value);
@@ -122,7 +125,7 @@ template <typename MapT> static void fuzz_map(const std::vector<Op>& ops) {
 }
 
 // ============================================================================
-// libfuzzer entry: cycle through emilib1/2/3
+// libfuzzer entry: cycle through emilib1/2/3/4
 // ============================================================================
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     if (size < 9)
@@ -131,7 +134,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     if (ops.empty())
         return 0;
 
-    uint8_t selector = data[0] % 3;
+    uint8_t selector = data[0] % 4;
     switch (selector) {
     case 0:
         fuzz_map<emilib::HashMap<int, int>>(ops);
@@ -141,6 +144,9 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         break;
     case 2:
         fuzz_map<emilib3::HashMap<int, int>>(ops);
+        break;
+    default:
+        fuzz_map<emilib4::HashMap<int, int>>(ops);
         break;
     }
     return 0;
