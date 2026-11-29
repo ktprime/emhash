@@ -32,6 +32,60 @@ zero-dependency, reproducible single-workload harness with a paired A/B runner
 (`ab.sh` / `ab.ps1`). See [framework/README.md](framework/README.md) for build
 and methodology details.
 
+## mbench (`martin_bench.cpp`)
+
+15 workload cases modeled on Martin Ankerl's unordered_map benchmark. Each case
+function takes the hash map type as a template parameter, so adding a table means
+adding one `{ bench_x<Map>(); }` call.
+
+```bash
+./mbench                      # all cases
+./mbench -b6e8                # cases 6..8 (insert / insert-erase / distinct)
+./mbench --iter=3             # repeat the suite 3x, report best/median/stddev
+./mbench --lf=8               # max_load_factor 0.8 (tenths)
+./mbench -56x1                # also enable emhash5/6, emilib1, emilib1m
+```
+
+| Option | Meaning |
+|---|---|
+| `-b<n>e<m>` | run cases n..m (1-15; the list is printed at startup) |
+| `--iter=N` | repeat the suite N times and aggregate |
+| `--warmup=N` | warm-up iterations before timing |
+| `--lf=N` | max load factor N/10 |
+| `--no-reserve` | skip the `reserve()` variants |
+| `--format=csv\|json` | format of the results file |
+| `--output=FILE` | results file (default `mbench_results.csv`; empty disables it) |
+| `--output-dir=DIR` | additionally append one CSV per case: `DIR/<NN>_<case>.csv` |
+
+Every run writes all cases to `mbench_results.csv` (CSV in the default text
+mode, JSON with `--format=json`), with columns
+`Test,HashMap,Time,Median,StdDev,Operations,Throughput,LoadFactor,MapSize,MemBytes`.
+`--output-dir` is the convenient form for charting one workload: the per-case
+file only holds that case's rows, so pandas/gnuplot/Excel can plot `Time` vs
+`HashMap` directly. Rows are appended, which keeps `--iter` repetitions and
+re-runs in the same file.
+
+### Windows build
+
+MSVC needs `/utf-8`: `util.h` contains UTF-8 comments that the default code page
+mis-parses (spurious `C1020: unexpected #endif`). `/arch:AVX2` keeps a single
+binary usable on Haswell-and-later CPUs, `/MT` drops the VC++ redistributable
+dependency.
+
+```bat
+call "...\VC\Auxiliary\Build\vcvars64.bat"
+cl /std:c++20 /O2 /DNDEBUG /DNOMINMAX /EHsc /MT /arch:AVX2 /utf-8 ^
+   /I..\include /I..\thirdparty martin_bench.cpp /Fe:mbench_win64.exe
+```
+
+`clang-cl` accepts the same flags. For Visual Studio, `bench/CMakeLists.txt`
+generates a single-project solution:
+
+```powershell
+cmake -S bench -B bench/vsbuild -G "Visual Studio 17 2022" -A x64
+cmake --build bench/vsbuild --config Release --target mbench
+```
+
 ## Research Scripts (bench/research/)
 
 One-off investigation scripts not included in the CMake build:
