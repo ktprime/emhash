@@ -28,3 +28,6 @@ build/
 *.filters
 *.vcxproj
 *.sln
+
+# Benchmark output written by default
+mbench_results.csv

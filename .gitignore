@@ -27,6 +27,7 @@ build_test/
 build_tests/
 build_v/
 build_verify/
+build-vs/
 vsbuild/
 bench/bin/
 bench/framework/build_single/
@@ -153,6 +154,8 @@ _*clear
 hash_attack_output.txt
 out7.txt
 bench/*.txt
+# Standalone bench VS/CMake project (source, tracked)
+!bench/CMakeLists.txt
 bench/llvm.sh
 
 # Third-party benchmark directories (not part of emhash)

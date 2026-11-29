@@ -101,7 +101,7 @@ if(WITH_BENCHMARKS)
     set(BENCH_DEFS -DHAVE_BOOST=1 -DABSL_HMAP=1 -DEMH_PSL=16)
 
     if(WIN32)
-        add_compile_options(/WX- /MP /Ob2 /DNDEBUG /O2 /Ot /Oi /Oy /Gy /GF /GS- /GL /arch:AVX2)
+        add_compile_options(/WX- /MP /Ob2 /DNDEBUG /O2 /Ot /Oi /Oy /Gy /GF /GS- /GL /arch:AVX2 /utf-8)
         set(CMAKE_SUPPRESS_REGENERATION ON)
         if(CMAKE_GENERATOR MATCHES "Visual Studio")
           set_property(GLOBAL PROPERTY USE_FOLDERS ON)

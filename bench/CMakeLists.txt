@@ -1,0 +1,37 @@
+# Standalone CMake project for the martin_bench benchmark.
+#
+# Open in Visual Studio:
+#   cmake -S bench -B bench/vsbuild -G "Visual Studio 17 2022" -A x64
+#   start bench/vsbuild/mbench.sln
+#
+# Command-line build:
+#   cmake --build bench/vsbuild --config Release --target mbench
+cmake_minimum_required(VERSION 3.16)
+project(mbench LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+add_executable(mbench martin_bench.cpp)
+
+target_include_directories(mbench PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../include
+    ${CMAKE_CURRENT_SOURCE_DIR}/../thirdparty
+    ${CMAKE_CURRENT_SOURCE_DIR})
+
+# Same configuration as the root benchmark targets: boost/absl providers enabled,
+# 16-byte PSL groups.
+target_compile_definitions(mbench PRIVATE HAVE_BOOST=1 ABSL_HMAP=1 EMH_PSL=16)
+
+if(MSVC)
+    # /utf-8 is required: util.h contains UTF-8 comments that MSVC would otherwise
+    # decode as the local code page and mis-parse.
+    target_compile_options(mbench PRIVATE
+        /WX- /MP /O2 /Ob2 /Ot /Oi /Oy /Gy /GF /GS- /GL /arch:AVX2 /utf-8 /DNDEBUG)
+    target_link_options(mbench PRIVATE /LTCG)
+else()
+    target_compile_options(mbench PRIVATE -O2 -march=native -DNDEBUG)
+endif()
+
+find_package(Threads REQUIRED)
+target_link_libraries(mbench PRIVATE Threads::Threads)
