@@ -132,7 +132,6 @@ template <typename HMAP, typename RNG> static void do_warmup(HMAP& hmap, RNG& rn
 // #include "wyhash.h"
 
 // #define EMH_STATIS 1
-// #define ET            1
 // #define EMH_WYHASH64   1
 //
 // #define EMH_PACK_TAIL 16
@@ -224,14 +223,20 @@ static size_t current_rss_bytes() {
 // Unified hash function for every case so timings are comparable across
 // sections. One -D override (ABSL_HASH / STD_HASH / FIB_HASH / A_HASH)
 // switches all cases at once; the old per-case divergent fallbacks are gone.
-#if ABSL_HASH
+// FIB_HASH is integer-only (Int64Hasher does arithmetic on the key), so the
+// string sections keep std::hash there instead of failing to compile.
+#if FIB_HASH
+template <typename T, bool = std::is_integral<T>::value>
+struct default_hash_impl;
+template <typename T> struct default_hash_impl<T, true> : Int64Hasher<T> {};
+template <typename T> struct default_hash_impl<T, false> : std::hash<T> {};
+template <typename T> struct default_hash : default_hash_impl<T> {};
+#elif ABSL_HASH
 template <typename T> struct default_hash : absl::Hash<T> {};
 #elif A_HASH
 template <typename T> struct default_hash : Axxhasher<T> {};
 #elif STD_HASH
 template <typename T> struct default_hash : std::hash<T> {};
-#elif FIB_HASH
-template <typename T> struct default_hash : Int64Hasher<T> {};
 #elif CXX17
 template <typename T> struct default_hash : ankerl::unordered_dense::hash<T> {};
 #else
