@@ -8,7 +8,7 @@ CXX="${1:-g++-16}"
 # ("'...' does not name a type" at the header's line 1). Fail fast with a
 # clear message instead of a confusing parse error deep in the build.
 bom_files=""
-for f in $(find ../include ../tests ../bench -name '*.hpp' -o -name '*.cpp' -o -name '*.h' 2>/dev/null); do
+for f in $(find ../include ../tests ../bench -type f \( -name '*.hpp' -o -name '*.cpp' -o -name '*.h' \) 2>/dev/null); do
     if [ "$(head -c 3 "$f" | od -An -tx1 | tr -d ' \n')" = "efbbbf" ]; then
         bom_files="$bom_files $f"
     fi
