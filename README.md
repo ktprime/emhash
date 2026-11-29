@@ -50,11 +50,12 @@ emhash is a family of high-performance, **header-only** hash table implementatio
 | Heterogeneous lookup | `find`/`contains`/`count`/`at`/`try_get` are open templates on every implementation: with a transparent hash & equality (e.g. `is_transparent` + `std::equal_to<>`) they accept `std::string_view` / `const char*` without building a temporary `std::string`. Heterogeneous `erase(key)` is emhash8-only |
 | **LRU Mode** | Enable LRU cache optimization with `EMH_LRU_SET`, or use the dedicated [lru_size.hpp](include/emhash/lru_size.hpp) / [lru_time.hpp](include/emhash/lru_time.hpp) caches |
 
-### Recent emhash8 Optimizations (v1.1.0)
-- **Zero-cost default constructor**: empty maps share a static sentinel and allocate nothing until the first insert
-- **Heterogeneous string lookup**: see table above — enabled when both the hasher and the equality carry `is_transparent` (e.g. `emhash8::string_hash` + `std::equal_to<>`)
-- **`EMH_POD_HASH`**: opt-in byte-hash for fixed-size (8/12/16-byte) trivially-copyable keys via `-DEMH_POD_HASH=1`
-- **ADL `swap`**: free-function `swap(a, b)` for emhash8::HashMap (other containers use the member `swap()`)
+### Recent Changes (1.3.x)
+- **emhash9**: new group-index map — 88-byte blocks of 16 SIMD-compared fingerprints with per-hash-class overflow counters, backed by a dense pairs vector ([hash_table9.hpp](include/emhash/hash_table9.hpp))
+- **emilib4**: experimental Swiss-table variant (see [ADR 007](docs/adr/007-emihmap4-swiss-table-experiment.md))
+- **Custom allocators** on emilib1-4 maps (trailing `AllocT` template parameter, allocator-extended constructors)
+- **API audit**: uniform `try_get`/`try_emplace`/`insert_unique` surface across all implementations, enforced by the compile-time [contract test](tests/unit/test_api_contract.cpp)
+- **emhash8 highlights** (since v1.1.0): zero-cost default construction, heterogeneous string lookup, opt-in `EMH_POD_HASH`, ADL `swap`
 
 ### Platform Support
 - **Operating Systems**: Windows, Linux, macOS
@@ -176,6 +177,7 @@ What is your primary workload?
   │     ├─ Integer keys → emhash6 (bitmask-accelerated empty-slot search)
   │     └─ String/large KV types → emhash8 (dense pairs, cache-friendly)
   ├─ Iteration-heavy → emhash8 (dense pairs array, sequential scan)
+  ├─ Insert-heavy, large tables → emhash9 (SIMD fingerprint groups, dense pairs)
   └─ Small tables (< 1K elements) → emhash5 (small-size optimization)
 
 Consider emilib2 (Swiss Table) if:
@@ -192,22 +194,23 @@ Consider emilib2 (Swiss Table) if:
 | **emhash6** | Find/erase-heavy, integer keys | Bitmask-accelerated empty-slot search, fastest find/erase | Extra memory for bitmask array |
 | **emhash7** | General purpose, mixed workloads | Chain repair on erase (no tombstones), stable at 0.9+ LF | Erase slightly slower than emhash5/6 |
 | **emhash8** | Iteration-heavy, large KV types | Split-index + dense pairs, sequential iteration, fast copy/move | Extra memory for separate index array |
+| **emhash9** | Insert-heavy, large tables (new) | 16-slot SIMD fingerprint groups + overflow counters, dense pairs iteration | New & less battle-tested; swap-erase reorders iteration; no `try_set`/`set_get` |
 | **emilib2/3** | Read-heavy at scale (GCC) | SIMD group probing (16 buckets/cycle), excellent iteration | Tombstone accumulation under mixed workloads; insert slower on Clang; **emilib2ss may hang under extreme hash collision attack** — use emilib2o or emilib2s |
 | **emilib4** | Experimental Swiss-table variant | Fast insert on Clang, dense iteration | Tombstone accumulation (no backward shift); no `try_set`/`set_get`; fixed LF 0.875 |
 
 ### Feature Matrix
 
-| Feature | emhash5 | emhash6 | emhash7 | emhash8 | emilib1/2/3 | emilib4 |
-|---------|---------|---------|---------|---------|-------------|---------|
-| High load factor (0.9+) | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
-| `try_set` | ✅ | ❌ | ❌ | ✅ | ✅ | ❌ |
-| `set_get` | ✅¹ | ❌ | ❌ | ✅¹ | ✅² | ❌ |
-| Precomputed `hash(key)` lookup | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
-| Heterogeneous `erase`/`try_get(key, out)` (transparent hash) | ❌ | ❌ | ❌ | ✅⁵ | ❌ | ❌ |
-| SIMD acceleration | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ |
-| No tombstones | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
-| Bidirectional iterator | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
-| Dense pairs iteration | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ |
+| Feature | emhash5 | emhash6 | emhash7 | emhash8 | emhash9 | emilib1/2/3 | emilib4 |
+|---------|---------|---------|---------|---------|---------|-------------|---------|
+| High load factor (0.9+) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| `try_set` | ✅ | ❌ | ❌ | ✅ | ❌ | ✅ | ❌ |
+| `set_get` | ✅¹ | ❌ | ❌ | ✅¹ | ❌ | ✅² | ❌ |
+| Precomputed `hash(key)` lookup | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
+| Heterogeneous `erase`/`try_get(key, out)` (transparent hash) | ❌ | ❌ | ❌ | ✅⁵ | ❌ | ❌ | ❌ |
+| SIMD acceleration | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ |
+| No tombstones | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
+| Bidirectional iterator | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
+| Dense pairs iteration | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
 
 > API presence is enforced by [`tests/unit/test_api_contract.cpp`](tests/unit/test_api_contract.cpp) (compile-time contract) and audited against the headers at release time.
 >
@@ -333,18 +336,16 @@ emhash has been validated by multiple well-known third-party benchmarks:
 ### Benchmark Code
 
 - [Comprehensive Benchmark](bench/ebench.cpp)
-- [High Load Test](bench/martin_bench.cpp)
+- [Martin's 15-workload comparison](bench/martin_bench.cpp) — template-based cases, results written to `mbench_results.csv` (see [bench/README.md](bench/README.md))
 
-### Performance Charts
+### Reproducible Benchmarks
 
-Historical performance charts are available in `docs/images/`:
-- `int64_t*.png` - Integer key benchmarks
-- `string*.png` - String key benchmarks
-- `int_string.png` - Mixed key/value type benchmarks
+The [bench/framework/](bench/framework/) directory provides `emhash_bench` — a
+zero-dependency single-workload harness with a paired A/B runner (`ab.sh` /
+`ab.ps1`) for layout-noise-free regression evidence.
 
-### Interactive Performance Charts
-
-Download all files in the `bench/tsl_bench/` directory and open `chartsAll.html` in a browser to view interactive performance curves.
+Historical performance charts from mid-2026 runs are archived in `docs/images/`.
+Current numbers live in [Performance Overview](docs/performance.md).
 
 ---
 
