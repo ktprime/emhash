@@ -13,7 +13,7 @@ class EmhashConan(ConanFile):
     topics = ("hash-map", "hash-table", "header-only", "open-addressing")
     settings = "os", "compiler", "build_type", "arch"
     no_copy_source = True
-    exports_sources = "include/*", "CMakeLists.txt", "config.cmake.in", "VERSION"
+    exports_sources = "include/*", "CMakeLists.txt", "cmake/config.cmake.in", "VERSION"
 
     def layout(self):
         basic_layout(self)

@@ -1007,7 +1007,7 @@ jobs:
       - name: Generate API documentation
         run: |
           mkdir -p docs/api_generated
-          doxygen Doxyfile
+          doxygen docs/Doxyfile
 
       - name: Upload Doxygen XML
         uses: actions/upload-artifact@v7

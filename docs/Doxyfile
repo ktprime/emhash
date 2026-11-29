@@ -1,5 +1,6 @@
 # Doxygen configuration for emhash API documentation
 # Generates XML (for moxygen/doxybook2) and HTML output.
+# Run from the repository root:  doxygen docs/Doxyfile
 
 PROJECT_NAME           = "emhash"
 PROJECT_NUMBER         = $(EMHASH_VERSION)
