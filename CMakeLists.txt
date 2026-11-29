@@ -64,11 +64,10 @@ install(TARGETS emhash
     EXPORT emhash-targets
 )
 
-# Install headers preserving directory structure (emhash/ and emilib/)
-# Exclude sse2neon.h from install — it is a third-party ARM compatibility shim
-# that should not pollute the user's include directory root.
-install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
-        PATTERN "sse2neon.h" EXCLUDE)
+# Install headers preserving directory structure (emhash/ and emilib/).
+# sse2neon.h is installed too: emilib's aarch64 branch includes it, so leaving
+# it out breaks <emilib/...> for installed packages on Apple Silicon / arm64.
+install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 
 install(EXPORT emhash-targets
         FILE emhashTargets.cmake
@@ -107,9 +106,23 @@ if(WITH_BENCHMARKS)
           set_property(GLOBAL PROPERTY USE_FOLDERS ON)
         endif()
     else()
+        # -march=native and -flto=auto are GCC/x86 spellings: Apple clang on
+        # arm64 rejects both, and clang accepts -flto (or -flto=thin) only.
+        if(APPLE)
+            set(EMH_NATIVE_FLAG "")
+        elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64|ARM64")
+            set(EMH_NATIVE_FLAG "-mcpu=native")
+        else()
+            set(EMH_NATIVE_FLAG "-march=native")
+        endif()
+        if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+            set(EMH_LTO_FLAG "-flto=auto")
+        else()
+            set(EMH_LTO_FLAG "-flto")
+        endif()
         set(CMAKE_CXX_FLAGS_DEBUG "-g -O0 -fno-strict-aliasing")
-        set(CMAKE_CXX_FLAGS_RELEASE "-flto=auto -DNDEBUG -march=native -O2")
-        set(CMAKE_CXX_FLAGS "-DNDEBUG -march=native ${CMAKE_CXX_FLAGS}")
+        set(CMAKE_CXX_FLAGS_RELEASE "${EMH_LTO_FLAG} -DNDEBUG ${EMH_NATIVE_FLAG} -O2")
+        set(CMAKE_CXX_FLAGS "-DNDEBUG ${EMH_NATIVE_FLAG} ${CMAKE_CXX_FLAGS}")
     endif()
 
     # Helper function to reduce boilerplate for benchmark targets

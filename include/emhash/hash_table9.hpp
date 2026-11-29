@@ -87,8 +87,15 @@
 #include <utility>
 #include <new>
 
-#if defined(_M_IX86) || defined(_M_X64) || defined(__i386__) || defined(__x86_64__)
+// SIMD group scan: SSE2 on x86, a native NEON path on aarch64 (Apple Silicon /
+// Linux arm64), and a portable byte loop everywhere else.  Without the NEON
+// branch every probe would compare the 16 fingerprints one byte at a time.
+#if defined(__SSE2__) || defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2)
 #include <emmintrin.h>
+#define EMH9_HAVE_SSE2 1
+#elif defined(__aarch64__) && (defined(__ARM_NEON) || defined(__ARM_NEON__))
+#include <arm_neon.h>
+#define EMH9_HAVE_NEON 1
 #endif
 
 #if defined(_MSC_VER)
@@ -164,12 +171,35 @@ inline uint32_t ctz32(uint32_t x) noexcept {
 #endif
 }
 
+#if defined(EMH9_HAVE_NEON)
+/// 16-bit mask of the lanes of `bytes` that equal `value`.
+inline uint32_t neon_match_mask(const uint8_t* bytes, uint8_t value) noexcept {
+    const uint8x16_t eq = vceqq_u8(vld1q_u8(bytes), vdupq_n_u8(value));
+    // Each 16-bit pair of match bytes narrows to one byte holding the match
+    // nibble of the even lane in 0x0F and of the odd lane in 0xF0.
+    const uint8x8_t pairs = vshrn_n_u16(vreinterpretq_u16_u8(eq), 4);
+    const uint8x8_t even_bits = vand_u8(pairs, vdup_n_u8(0x01));
+    const uint8x8_t odd_bits = vshr_n_u8(vand_u8(pairs, vdup_n_u8(0xF0)), 7);
+    // Interleave back into lane order: bytes 0..7 and 8..15, then fold each
+    // eight 0/1 lanes into eight bits with a variable shift and a horizontal add.
+    const uint8x8_t lo_lanes = vzip1_u8(even_bits, odd_bits);
+    const uint8x8_t hi_lanes = vzip2_u8(even_bits, odd_bits);
+    static constexpr int8_t shift_lanes[8] = {0, 1, 2, 3, 4, 5, 6, 7};
+    const int8x8_t shifts = vld1_s8(shift_lanes);
+    const uint32_t lo = vaddv_u8(vshl_u8(lo_lanes, shifts));
+    const uint32_t hi = vaddv_u8(vshl_u8(hi_lanes, shifts));
+    return lo | (hi << 8);
+}
+#endif
+
 /// Bit i set when byte i of `bytes` equals `value`.
 inline uint32_t match_byte(const uint8_t* bytes, uint8_t value) noexcept {
-#if defined(__SSE2__) || defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2)
+#if defined(EMH9_HAVE_SSE2)
     const __m128i haystack = _mm_loadu_si128(reinterpret_cast<const __m128i*>(bytes));
     const __m128i needle = _mm_set1_epi8(static_cast<char>(value));
     return static_cast<uint32_t>(_mm_movemask_epi8(_mm_cmpeq_epi8(haystack, needle)));
+#elif defined(EMH9_HAVE_NEON)
+    return neon_match_mask(bytes, value);
 #else
     uint32_t mask = 0;
     for (uint32_t i = 0; i < EMH9_GROUP_SIZE; ++i)
@@ -200,9 +230,11 @@ inline constexpr std::array<uint32_t, 256> fingerprint_words = make_fingerprint_
 
 /// Bit i set when byte i of `bytes` equals the repeated byte of `word`.
 inline uint32_t match_fingerprint(const uint8_t* bytes, uint32_t word) noexcept {
-#if defined(__SSE2__) || defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2)
+#if defined(EMH9_HAVE_SSE2)
     const __m128i haystack = _mm_loadu_si128(reinterpret_cast<const __m128i*>(bytes));
     return static_cast<uint32_t>(_mm_movemask_epi8(_mm_cmpeq_epi8(haystack, _mm_set1_epi32(static_cast<int>(word)))));
+#elif defined(EMH9_HAVE_NEON)
+    return neon_match_mask(bytes, static_cast<uint8_t>(word));
 #else
     return match_byte(bytes, static_cast<uint8_t>(word));
 #endif
