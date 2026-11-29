@@ -732,6 +732,12 @@ public:
     // ─── iterators ────────────────────────────────────────────────────
 
     EMH_INLINE iterator begin() noexcept {
+        // An empty container owns no pair storage (_pairs == nullptr) while _groups
+        // points at the shared dummy group. Constructing the iterator there and
+        // incrementing it would form a null-plus-offset pointer (UB), and there is
+        // nothing to visit anyway.
+        if (EMH_UNLIKELY(_pairs == nullptr))
+            return end();
         // Boost pattern: construct iterator at group[0] slot 0, increment if not occupied
         auto it = iterator(&_groups[0].m[0], _pairs, _groups);
         if (_groups[0].m[0] == group15::available_)
@@ -739,6 +745,8 @@ public:
         return it;
     }
     EMH_INLINE const_iterator cbegin() const noexcept {
+        if (EMH_UNLIKELY(_pairs == nullptr))
+            return cend();
         auto it = const_iterator(const_cast<uint8_t*>(&_groups[0].m[0]), _pairs, _groups);
         if (_groups[0].m[0] == group15::available_)
             ++it;
