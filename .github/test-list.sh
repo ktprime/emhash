@@ -6,6 +6,10 @@
 # jobs (build, asan, coverage, cmake, windows-msvc). Each job may subset the
 # list but should not add tests that are absent here.
 #
+# Lists are derived from the filesystem so they cannot drift from
+# tests/CMakeLists.txt (which registers the same globs) or from the local
+# gate scripts/ci_local.sh (which also globs unit/*.cpp).
+#
 # Usage in CI:
 #   source .github/test-list.sh
 #   for src in "${UNIT_TESTS[@]}"; do
@@ -15,49 +19,21 @@
 # Special flags: tests in ATTACK_TESTS require -DEMH_SAFE_PSL.
 # =============================================================================
 
+_test_names() {
+    git ls-files "$1" | sed -e 's|.*/||' -e 's|\.cpp$||'
+}
+
 # Unit tests — functional correctness (doctest, fast)
-UNIT_TESTS=(
-    test_crud
-    test_full_api
-    test_copy_move
-    test_iterators
-    test_iterator_invalidation
-    test_edge_cases
-    test_string_keys
-    test_special_keys
-    test_reserve_clear
-    test_allocator
-    test_hashset
-    test_stress_correctness
-    test_small_data
-    test_api_coverage
-    test_ht8_optimizations
-    test_ht8_hetero
-    test_emhash9
-)
+UNIT_TESTS=( $(_test_names 'tests/unit/*.cpp') )
 
 # Memory tests — sanitizer + leak + lifecycle (doctest)
-MEMORY_TESTS=(
-    test_string_key_leak
-    test_lifecycle_audit
-    test_sanitizer
-)
+MEMORY_TESTS=( $(_test_names 'tests/memory/*.cpp') )
 
 # Stress tests — high-load + million-scale correctness
-STRESS_TESTS=(
-    test_stress_all
-    test_highload
-    test_bad_hash
-    test_reserve_fix
-    test_million_stress
-    test_complex_conditions
-)
+STRESS_TESTS=( $(_test_names 'tests/stress/*.cpp') )
 
 # Attack tests — hash collision hardening (require -DEMH_SAFE_PSL)
-ATTACK_TESTS=(
-    test_hash_attack
-    test_collision_hardening
-)
+ATTACK_TESTS=( $(_test_names 'tests/attack/*.cpp') )
 
 # Debug test — built in the build job only (kept out of sanitizer/coverage jobs)
 DEBUG_TESTS=(
