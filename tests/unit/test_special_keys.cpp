@@ -57,6 +57,89 @@ TEST_CASE_TEMPLATE("move-only value insert and move ctor", Map, MoveMaps) {
     CHECK(*m2.at(1) == 10);
 }
 
+// Erase forces the table to relocate move-only elements into freed slots;
+// every surviving unique_ptr must still point at its original payload.
+// operator[] rather than emplace: the emhash7 insert path requires a
+// copy-assignable mapped type (erase_key back-fills via copy assignment),
+// so emhash7 is excluded from this case.
+#define MoveEraseMaps                                                                                                  \
+    map5<int, std::unique_ptr<int>>, map6<int, std::unique_ptr<int>>, map8<int, std::unique_ptr<int>>,                 \
+        map9<int, std::unique_ptr<int>>, imap1<int, std::unique_ptr<int>>, imap2<int, std::unique_ptr<int>>,           \
+        imap3<int, std::unique_ptr<int>>, imap4<int, std::unique_ptr<int>>
+
+TEST_CASE_TEMPLATE("move-only value survives erase compaction", Map, MoveEraseMaps) {
+    Map m;
+    for (int i = 0; i < 500; ++i)
+        m[i] = std::make_unique<int>(i);
+    REQUIRE(m.size() == 500);
+    for (int i = 0; i < 500; i += 3)
+        CHECK(m.erase(i) == 1);
+    for (int i = 0; i < 500; ++i) {
+        if (i % 3 == 0) {
+            CHECK_FALSE(m.contains(i));
+        } else {
+            auto it = m.find(i);
+            REQUIRE(it != m.end());
+            CHECK(*it->second == i);
+        }
+    }
+}
+
+// ============================================================================
+// Adversarial hashers: all keys hashing to one value, and identity hashing on
+// sequential keys. Previously only covered emhash9/emihmap4; now matrix-wide.
+// ============================================================================
+namespace {
+struct constant_hash {
+    size_t operator()(int) const noexcept { return 0x5bd1e995u; }
+};
+struct identity_hash {
+    size_t operator()(uint64_t k) const noexcept { return static_cast<size_t>(k); }
+};
+} // namespace
+
+// imap2 excluded: its in-group offset is a 8-bit counter (assert off < 255),
+// a constant hash chains all N keys into one bucket and overflows it by design.
+#define ConstantHashIntMaps                                                                                            \
+    map5<int, int, constant_hash>, map6<int, int, constant_hash>, map7<int, int, constant_hash>,                       \
+        map8<int, int, constant_hash>, map9<int, int, constant_hash>, imap1<int, int, constant_hash>,                  \
+        imap3<int, int, constant_hash>, imap4<int, int, constant_hash>
+
+TEST_CASE_TEMPLATE("constant hasher still stores every key", Map, ConstantHashIntMaps) {
+    Map m;
+    constexpr int N = 1000;
+    for (int i = 0; i < N; ++i)
+        CHECK(m.insert({i, i * 2}).second);
+    REQUIRE(m.size() == static_cast<size_t>(N));
+    for (int i = 0; i < N; ++i) {
+        auto it = m.find(i);
+        REQUIRE(it != m.end());
+        CHECK(it->second == i * 2);
+    }
+    for (int i = 0; i < N; i += 2)
+        CHECK(m.erase(i) == 1);
+    for (int i = 0; i < N; ++i)
+        CHECK(m.contains(i) == ((i % 2) != 0));
+    CHECK(m.size() == static_cast<size_t>(N / 2));
+}
+
+#define IdentityHashIntMaps                                                                                            \
+    map5<uint64_t, uint64_t, identity_hash>, map6<uint64_t, uint64_t, identity_hash>,                                  \
+        map7<uint64_t, uint64_t, identity_hash>, map8<uint64_t, uint64_t, identity_hash>,                              \
+        map9<uint64_t, uint64_t, identity_hash>, imap1<uint64_t, uint64_t, identity_hash>,                             \
+        imap2<uint64_t, uint64_t, identity_hash>, imap3<uint64_t, uint64_t, identity_hash>,                            \
+        imap4<uint64_t, uint64_t, identity_hash>
+
+TEST_CASE_TEMPLATE("identity hasher on sequential keys", Map, IdentityHashIntMaps) {
+    Map m;
+    constexpr uint64_t N = 20000;
+    for (uint64_t i = 0; i < N; ++i)
+        m[i] = i;
+    REQUIRE(m.size() == static_cast<size_t>(N));
+    for (uint64_t i = 0; i < N; ++i)
+        CHECK(m.at(i) == i);
+}
+
 // ============================================================================
 // Large value type (1KB struct)
 // ============================================================================

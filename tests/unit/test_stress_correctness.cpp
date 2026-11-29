@@ -796,3 +796,33 @@ TEST_CASE_TEMPLATE("string value copy/move lifecycle", Map, AllIntStringMaps) {
     CHECK(m4.size() == 200);
     CHECK(m4[0] == "val_0");
 }
+
+// ─── 11. Continuous churn (erase + insert at constant size): probe drift and
+// index bookkeeping must stay exact; a full scan after every batch verifies it.
+// Migrated from the retired unit/test_emhash9.cpp + test_emihmap4.cpp suites.
+TEST_CASE_TEMPLATE("churn keeps the index exact", Map, AllIntMaps) {
+    constexpr size_t N = 3000;
+    std::mt19937 rng(20261129);
+    Map m;
+    m.reserve(N);
+
+    for (size_t i = 0; i < N; ++i)
+        m[i] = i;
+
+    size_t next_insert = N;
+    for (int round = 0; round < 100000; ++round) {
+        const size_t victim = rng() % next_insert;
+        if (m.erase(victim) != 0)
+            m[next_insert++] = victim;
+        if ((round & 2047) == 0) {
+            CHECK(m.size() == N);
+            size_t seen = 0;
+            for (auto it = m.begin(); it != m.end(); ++it) {
+                CHECK(m.at(it->first) == it->second);
+                ++seen;
+            }
+            CHECK(seen == m.size());
+        }
+    }
+    CHECK(m.size() == N);
+}

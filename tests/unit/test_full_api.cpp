@@ -319,3 +319,42 @@ TEST_CASE_TEMPLATE("merge repeated stress", Map, AllIntMaps) {
     for (int i = 0; i < ROUNDS * PER; ++i)
         CHECK(a.contains(i));
 }
+
+// ----------------------------------------------------------------------------
+// equal_range (unique-key maps: one element or an empty range).
+// Only the emhash family provides equal_range; emilib maps do not.
+// ----------------------------------------------------------------------------
+TEST_CASE_TEMPLATE("equal_range", Map, EmhashIntMaps) {
+    Map m;
+    // missing key on an empty map: both iterators end()
+    CHECK(m.equal_range(5).first == m.end());
+    CHECK(m.equal_range(5).second == m.end());
+
+    m[5] = 50;
+    auto range = m.equal_range(5);
+    REQUIRE(range.first != m.end());
+    CHECK(range.first->first == 5);
+    CHECK(range.first->second == 50);
+    // unique keys: the range holds exactly one element
+    auto second = range.first;
+    ++second;
+    CHECK(range.second == second);
+
+    auto missing = m.equal_range(6);
+    CHECK(missing.first == missing.second);
+    CHECK(missing.first == m.end());
+}
+
+// ----------------------------------------------------------------------------
+// emhash9-only: find with a precomputed hash
+// ----------------------------------------------------------------------------
+TEST_CASE("emhash9 precomputed hash lookup") {
+    emhash9::HashMap<int, int> m;
+    for (int i = 0; i < 1000; ++i)
+        m[i] = i * 7;
+    const auto h = m.hash(123);
+    auto it = m.find(h, 123);
+    REQUIRE(it != m.end());
+    CHECK(it->second == 861);
+    CHECK(m.find(m.hash(2000), 2000) == m.end());
+}
