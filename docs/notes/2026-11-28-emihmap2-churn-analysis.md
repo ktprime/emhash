@@ -547,10 +547,81 @@
 
 ### 8.7 最终性能结论与推荐（以 §8 的 2^21 复测为准）
 
-- **默认配置**（SSE / PSL=0 / OFF=8）：2^21 下 insert ≈40ns、hit ≈20ns、miss 8~26ns（0.60→0.95），是最稳的均衡基线。
+- **默认配置**（SSE / **PSL=1** / OFF=8；§8 的实测数据来自当时的 PSL=0）：2^21 下 insert ≈40ns、hit ≈20ns、miss 8~26ns（0.60→0.95），是最稳的均衡基线。
 - **插入密集** → `-DEMH_PSL_LINEAR=2`，并优先 **g++**（insert ≈30ns，−28%~48%）；clang 上该收益仅 −0~6%。
 - **高负载、失败查找敏感** → `-DEMH_OFFSET_STEP=4`（clang/g++ 高载 miss −9%~25%）。
 - **命中密集** → 保持 SSE；**AVX2 在 2^21 不再推荐**（clang 全面变差，g++ 仅高载 miss 改善、插入仍变差）。
 - **不要选 OFF=16**：大表下无优势且高载 miss 更差。
 - **高负载大表**（lf≳0.95、≥2^21 桶）→ 必须加 `-DEMH_SAFE_PSL=1`，否则可能丢键（§8.5）。
 - **性能绝对值强依赖工作集大小**：2^20→2^21 越过 L3/TLB 后 insert 约 ×2；评估时务必用目标规模实测，不要外推小表数据。
+
+## 9. 2026-12-04 复审：通用 churn 优化大多不成立
+
+> 范围：当前默认 `EMH_PSL_LINEAR=1`、SSE、OFF=8；WSL / 5800H，g++-16 与 clang++-20，`-O2 -march=native`。
+> 按用户决定，本轮**不处理** §8.5 的 offset 溢出，也不为 `erase(begin())` 的前缀扫描增加首桶 hint（该 benchmark 被视为测试特例）。
+> 本轮只做测量与 A/B，**未修改 emihmap2 代码**。
+
+### 9.1 随机 erase+insert：OFF=4 无稳定收益
+
+`martin_bench` 只保留 emilib2（选择器是开关，`-78234` 这类字符串会误关 `2`；正确示例：`-789m34 -b7 -e7`，不要额外传无数字的 `-b`）。
+
+| case | 编译器 | OFF=8 | OFF=4 |
+|---|---|---|---|
+| randomInsertErase best/median（3 reps，s） | g++-16 | 9.702 / 9.709 | 9.524 / 9.744 |
+| 同上 | clang++-20 | 8.296 / 8.369 | 8.329 / 8.389 |
+| InsertEraseContinue total（s） | g++-16 | 6.46 | 6.45 |
+| 同上 | clang++-20 | 5.05 | 5.12 |
+
+结论：与 §7/§8 的“高负载、纯 miss”结论不同，随机 churn/continue 下 OFF=4 在噪声内，clang 的 continue 还略慢。**不把 OFF=4 改为默认**；它只作为高负载 miss 敏感场景的编译选项。
+
+### 9.2 churn 后 miss 确实退化，但细化 offset 无效
+
+单 map、单 workload 框架，`--key int64 --metric min`，每轮先 `reserve(n)` 建表，再做一次全量“删旧键 + 插新键”，最后只测与二者不相交的 miss 键（单位 ms，为框架返回的 ns/1e6）：
+
+| n | 编译器 | 配置 | find_miss | churn_find_miss |
+|---|---|---|---|---|
+| 1M | g++-16 | OFF=8 | 5.01 | 8.17~8.83 |
+| 1M | g++-16 | OFF=2 / OFF=1 | 4.16 / 4.43 | 8.65 / 8.95 |
+| 2M | g++-16 | OFF=8 | 11.60~11.67 | 18.62~18.93 |
+| 2M | g++-16 | OFF=2 / OFF=1 | 11.76 / 11.73 | 19.87 / 21.06 |
+| 1M | clang++-20 | OFF=2 / OFF=1 | 5.01 / 5.13 | 10.14 / 10.03 |
+| 2M | clang++-20 | OFF=2 / OFF=1 | 12.76 / 12.95 | 21.29 / 22.80 |
+
+结论：
+
+1. 当前 PSL=1 下，一次全量 churn 后 miss 仍增加约 **60%~76%**，与旧 PSL=0 的退化方向一致。
+2. OFF=1/2 不能恢复，说明主要成本是**实际探测链变长**，不是 OFF=8 的段共享上界过粗；继续增加 offset 元数据没有意义。
+
+### 9.3 同容量 compaction：能恢复 miss，但随机 churn 总耗时净亏
+
+Windows clang 探针，1M 键、默认 LF、`reserve(1M)`：
+
+- fresh build miss：**6.89ms**；
+- 一次全量 churn 后 miss：**11.60ms**；
+- `rehash(bucket_count())` 同容量压缩：**23.17ms**；
+- 压缩后 miss：**7.16ms**，所有新键仍可查（missing=0）。
+
+即一次压缩约需 5 次同等规模的全表 miss 扫描才能在纯查询侧回本。另做 1M 常驻键、4M 次随机“erase 命中键 + 插入新键”的 churn（同探针）：
+
+| 策略 | 总耗时 | 其中 compaction |
+|---|---|---|
+| 不压缩 | **0.501s** | 0 |
+| 每 1M 次操作压缩一次 | 0.571s（+14%） | 0.097s / 4 次 |
+| 每 500k 次压缩一次 | 0.663s（+32%） | 0.190s / 8 次 |
+| 每 250k 次压缩一次 | 0.837s（+67%） | 0.379s / 16 次 |
+
+结论：**不做基于墓碑比例的自动 compaction/rehash**。erase 本身已经找到目标，缩短探测链的收益主要体现在后续 miss，而重建成本直接落在写路径；只有“churn 后还有大量失败查找”的只读阶段才可能受益，应由用户在合适时机显式 `rehash(bucket_count())`，而不是库内自动触发。
+
+### 9.4 其他被排除的方向
+
+- **首桶 hint / erase-begin 专项优化**：按用户决定不做；case13 是反复删除最小桶的测试特例。
+- **erase(const_iterator) 复用 mask/from**：随机 continue 走的是 `erase(iterator)`，原迭代器状态已复制，该推测的额外扫描不在热路径；不为理论上的 const 路径单独改。
+- **入口无条件 prefetch、探测走查 lead-1 prefetch、AVX2**：既有实验已否决或收益随规模/编译器反转，不重复。
+- **整数指纹改共享折叠**：当前 `key * 0xA0761D6478BD642F % 253` 是 45a786a 有意保留的形态；历史 A/B 表明它解决了 identity hash 下指纹单一的问题，不再重复改。
+
+### 9.5 本轮最终建议
+
+1. **默认代码保持不变**：emilib2 的随机写入/churn 已是强项，没有找到跨编译器稳定的通用提速项。
+2. 高负载且失败查找密集的只读场景，继续使用既有 `-DEMH_OFFSET_STEP=4`；但不要期待它改善随机 insert/erase churn。
+3. 若业务形态是“一段写入/churn 后跟大量 miss 查询”，可在阶段切换时显式调用一次 `rehash(bucket_count())`；不要在每次 erase/insert 后自动压缩。
+4. emilib2 的迭代和 erase-begin 与 dense 布局 map 的差距属于结构性取舍，本轮不为此引入首元素 hint 或 dense order 数组。
