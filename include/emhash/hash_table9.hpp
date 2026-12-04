@@ -1262,26 +1262,38 @@ private:
                 }
             }
         }
-        PairAlloc alloc(_alloc);
         size_type built = 0;
-        try {
-            for (; built < other._num_filled; ++built)
-                PairAllocTraits::construct(alloc, pairs + built, other._pairs[built]);
-        } catch (...) {
-            for (size_type i = 0; i < built; ++i)
-                pairs[i].~value_type();
-            _num_filled = 0;
-            if (!reuse) {
-                if (split) {
-                    deallocate_index(blocks, groups);
-                    deallocate_pairs(pairs, cap);
-                } else {
-                    deallocate_arena(base, groups, cap);
+        // With the default allocator a trivially copyable value has a
+        // non-throwing copy and no allocator-specific construct hook, so the
+        // dense value vector can be copied in one memcpy.  Custom allocators
+        // keep the element-wise construction path.
+        constexpr bool kMemcpyValues =
+            std::is_trivially_copyable<value_type>::value && std::is_same<PairAlloc, std::allocator<value_type>>::value;
+        if constexpr (kMemcpyValues) {
+            if (other._num_filled)
+                std::memcpy(static_cast<void*>(pairs), static_cast<const void*>(other._pairs),
+                            sizeof(value_type) * other._num_filled);
+        } else {
+            PairAlloc alloc(_alloc);
+            try {
+                for (; built < other._num_filled; ++built)
+                    PairAllocTraits::construct(alloc, pairs + built, other._pairs[built]);
+            } catch (...) {
+                for (size_type i = 0; i < built; ++i)
+                    pairs[i].~value_type();
+                _num_filled = 0;
+                if (!reuse) {
+                    if (split) {
+                        deallocate_index(blocks, groups);
+                        deallocate_pairs(pairs, cap);
+                    } else {
+                        deallocate_arena(base, groups, cap);
+                    }
+                    if constexpr (kEraseCoord)
+                        deallocate_coords(coords, cap);
                 }
-                if constexpr (kEraseCoord)
-                    deallocate_coords(coords, cap);
+                throw;
             }
-            throw;
         }
 
         if (!reuse) {
@@ -1619,14 +1631,21 @@ private:
         -> std::conditional_t<WithPos, std::pair<iterator, bool>, value_type*> {
         using result_type = std::conditional_t<WithPos, std::pair<iterator, bool>, value_type*>;
 
-        // Grows before probing, which is also what gives an empty table its
-        // first group: max_filled() is zero while there are none.
-        if (EMH_UNLIKELY(_num_filled + 1 > max_filled()))
-            grow_groups(_num_groups ? _num_groups * 2 : 1);
-
         const uint32_t home = static_cast<uint32_t>(home_of(hash, _mask));
         const uint8_t fp = detail::fingerprint(hash);
         const uint8_t cls = static_cast<uint8_t>(hash) & 7;
+
+        // Empty table: no group to probe.  Growth happens on the insertion
+        // path below, not before a lookup that might turn out to be a hit.
+        if (EMH_UNLIKELY(_num_groups == 0)) {
+            if (_num_filled + 1 > max_filled())
+                grow_groups(1);
+            const slot_pos p = insert_impl_far(hash, home, fp, key, construct_value);
+            if constexpr (WithPos)
+                return result_type(iterator(_pairs + p.idx, p.group, p.slot), p.inserted);
+            else
+                return _pairs + p.idx;
+        }
 
         const group_block& hb = _blocks[home];
         detail::prefetch_group(&hb);
@@ -1646,7 +1665,9 @@ private:
         }
 
         // No key of this class probed past the group, so the key is absent.
-        if (overflow_of(hb, cls) == 0) {
+        // The load-factor check lives here rather than before the probe: a
+        // hit at the boundary must not rehash (and invalidate iterators).
+        if (_num_filled + 1 <= max_filled() && overflow_of(hb, cls) == 0) {
             const uint32_t empties = detail::match_byte(hb.fingerprints, 0);
             if (empties) {
                 const uint32_t slot = detail::ctz32(empties);
