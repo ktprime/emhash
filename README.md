@@ -321,8 +321,8 @@ Contributions are welcome. Before opening a pull request:
 
 ## Versioning
 
-- The library version lives in the [VERSION](VERSION) file (currently **1.3.0**); CMake reads it via `project(emhash VERSION ...)` and the vcpkg port reuses it.
-- Releases are tagged `vX.Y.Z`; the installed CMake package config uses `SameMajorVersion` compatibility.
+- The library version lives in the [VERSION](VERSION) file; CMake, Conan and the vcpkg port read it. The C++ macros in `include/emhash/version.hpp` must match it, and `python3 scripts/check_version.py` verifies the synchronization.
+- Releases are tagged `vX.Y.Z`; the tag must match `VERSION`, and the installed CMake package config uses `SameMajorVersion` compatibility.
 
 ---
 

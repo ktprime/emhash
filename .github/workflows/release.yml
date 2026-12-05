@@ -20,6 +20,9 @@ jobs:
         id: version
         run: echo "VERSION=${GITHUB_REF#refs/tags/v}" >> $GITHUB_OUTPUT
 
+      - name: Check version consistency
+        run: python3 scripts/check_version.py --tag "${GITHUB_REF_NAME}"
+
       - name: Generate amalgamated header
         run: bash scripts/amalgamate.sh ${{ steps.version.outputs.VERSION }}
 

@@ -30,6 +30,8 @@ jobs:
         uses: actions/checkout@v7
       - name: Check test registration
         run: python3 scripts/check_ci_registration.py
+      - name: Check version consistency
+        run: python3 scripts/check_version.py
 
   # ==========================================================================
   # Core build + test (ubuntu g++/clang, macOS clang).

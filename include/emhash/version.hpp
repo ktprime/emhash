@@ -1,13 +1,14 @@
 #pragma once
 
 // emhash version macros
+// Keep these in sync with the root VERSION file; scripts/check_version.py verifies them.
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2019-2026 Huang Yuanbing bailuzhou@163.com
 
 #define EMHASH_VERSION_MAJOR 1
-#define EMHASH_VERSION_MINOR 1
+#define EMHASH_VERSION_MINOR 3
 #define EMHASH_VERSION_PATCH 0
-#define EMHASH_VERSION_STRING "1.1.0"
+#define EMHASH_VERSION_STRING "1.3.0"
 
 #define EMHASH_VERSION_CODE ((EMHASH_VERSION_MAJOR << 16) | (EMHASH_VERSION_MINOR << 8) | EMHASH_VERSION_PATCH)
 

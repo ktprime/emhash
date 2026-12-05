@@ -11,6 +11,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "doctest.h"
 #include "common/maps.hpp"
+#include "emhash/version.hpp"
 
 #include <functional>
 #include <iterator>
@@ -161,6 +162,22 @@ template <typename S> void set_core_contract() {
 // ============================================================================
 // Test cases (instantiate the contracts; the checks themselves are compile-time)
 // ============================================================================
+TEST_CASE("API contract: version macros match C++ constants") {
+    static_assert(EMHASH_VERSION_CODE ==
+                  ((EMHASH_VERSION_MAJOR << 16) | (EMHASH_VERSION_MINOR << 8) | EMHASH_VERSION_PATCH));
+    static_assert(EMHASH_VERSION_AT_LEAST(EMHASH_VERSION_MAJOR, EMHASH_VERSION_MINOR, EMHASH_VERSION_PATCH));
+    static_assert(!EMHASH_VERSION_BEFORE(EMHASH_VERSION_MAJOR, EMHASH_VERSION_MINOR, EMHASH_VERSION_PATCH));
+
+    CHECK(emhash::version_major == EMHASH_VERSION_MAJOR);
+    CHECK(emhash::version_minor == EMHASH_VERSION_MINOR);
+    CHECK(emhash::version_patch == EMHASH_VERSION_PATCH);
+    CHECK(emhash::version_code == EMHASH_VERSION_CODE);
+    CHECK(std::string(emhash::version_string) == EMHASH_VERSION_STRING);
+    CHECK(std::string(emhash::version_string) == std::to_string(EMHASH_VERSION_MAJOR) + "." +
+                                                     std::to_string(EMHASH_VERSION_MINOR) + "." +
+                                                     std::to_string(EMHASH_VERSION_PATCH));
+}
+
 TEST_CASE("API contract: all 8 maps core surface") {
     map_core_contract<map5<int, int>>();
     map_core_contract<map6<int, int>>();

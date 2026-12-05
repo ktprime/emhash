@@ -20,11 +20,8 @@ class EmhashConan(ConanFile):
 
     def set_version(self):
         version_file = os.path.join(self.recipe_folder, "VERSION")
-        if os.path.exists(version_file):
-            with open(version_file) as f:
-                self.version = f.read().strip()
-        else:
-            self.version = "1.1.0"
+        with open(version_file, encoding="utf-8") as f:
+            self.version = f.read().strip()
 
     def package_id(self):
         self.info.clear()

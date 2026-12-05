@@ -21,7 +21,7 @@ vcpkg install emhash --overlay-ports=/path/to/emhash/scripts/vcpkg
 
 Before submitting upstream:
 
-1. Create a release tag `vX.Y.Z` matching the [VERSION](../../VERSION) file (currently `1.1.0`).
+1. Create a release tag `vX.Y.Z` matching the [VERSION](../../VERSION) file.
 2. Download the release tarball and compute its SHA512:
 
    ```bash
