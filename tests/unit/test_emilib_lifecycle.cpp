@@ -9,14 +9,16 @@
 //
 // emilib API notes:
 //   - clone() is void clone(const HashMap& other) — copies FROM other INTO this
-//   - erase() returns void (not iterator) — cannot use it = map.erase(it) pattern
+//   - emihmap1/2/3/4 erase() returns void; emilib1m also returns the next iterator
 //
 // These tests complement test_allocator.cpp (which excludes emilib because
 // emilib does not support custom AllocT).
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "doctest.h"
 #include "common/maps.hpp"
+#include "emilib/emihmap1m.hpp"
 
+#include <cstdint>
 #include <string>
 #include <vector>
 #include <algorithm>
@@ -29,6 +31,15 @@ using EM3 = imap3<int, int>;
 using EM4 = imap4<int, int>;
 using EMS2 = imap2<std::string, std::string>;
 using EMS3 = imap3<std::string, std::string>;
+
+struct CollidingHash {
+    static inline int calls = 0;
+    size_t operator()(uint64_t) const noexcept {
+        ++calls;
+        return 0;
+    }
+};
+using EM1M = emilib1m::HashMap<uint64_t, uint64_t, CollidingHash>;
 
 // ============================================================================
 // Copy constructor / clone() — historical bug: sentinel leak when bucket counts differ
@@ -371,4 +382,81 @@ TEST_CASE("emilib iterator after erase by key") {
     CHECK(keys.size() == 100);
     for (size_t i = 0; i < keys.size(); i++)
         CHECK(keys[i] == static_cast<int>(i * 2 + 1));
+}
+
+TEST_CASE("emilib1m iterator erase uses placement hints") {
+    constexpr uint64_t n = 96; // More than one home group: exercises overflow counters.
+    EM1M map;
+    for (uint64_t i = 0; i < n; ++i)
+        map.emplace(i, i + 1);
+
+    bool overflowed = false;
+    for (uint64_t i = 0; i < n; ++i) {
+        const auto it = map.find(i);
+        REQUIRE(it != map.end());
+        CHECK(it->second == i + 1);
+        overflowed = overflowed || EM1M::home_group(it.bucket()) != 0;
+    }
+    REQUIRE(overflowed);
+
+    CollidingHash::calls = 0;
+    for (auto it = map.begin(); it != map.end();) {
+        if (it->first % 2 == 0)
+            it = map.erase(it);
+        else
+            ++it;
+    }
+    CHECK(CollidingHash::calls == 0);
+    CHECK(map.size() == n / 2);
+
+    for (uint64_t i = 0; i < n; ++i) {
+        const auto it = map.find(i);
+        if (i % 2 == 0) {
+            CHECK(it == map.end());
+        } else {
+            REQUIRE(it != map.end());
+            CHECK(it->second == i + 1);
+        }
+    }
+
+    for (uint64_t i = 0; i < n; i += 2)
+        map.emplace(i, i + 1000);
+    for (uint64_t i = 0; i < n; ++i) {
+        const auto it = map.find(i);
+        REQUIRE(it != map.end());
+        CHECK(it->second == i + (i % 2 == 0 ? 1000 : 1));
+    }
+
+    EM1M copy(map);
+    EM1M moved(std::move(copy));
+    moved.rehash(n * 4);
+
+    CollidingHash::calls = 0;
+    for (auto it = moved.begin(); it != moved.end();)
+        it = moved.erase(it);
+    CHECK(CollidingHash::calls == 0);
+    CHECK(moved.empty());
+
+    EM1M assigned;
+    assigned.rehash(1024);
+    assigned = map;
+    CollidingHash::calls = 0;
+    for (auto it = assigned.begin(); it != assigned.end();)
+        it = assigned.erase(it);
+    CHECK(CollidingHash::calls == 0);
+    CHECK(assigned.empty());
+
+    // Repeated erase/reinsert reuses holes and rebuilds overflow metadata.
+    for (int round = 0; round < 4; ++round) {
+        for (uint64_t i = 0; i < n; ++i) {
+            CHECK(map.erase(i) == 1);
+            map.emplace(i, i + static_cast<uint64_t>(round));
+        }
+    }
+
+    CollidingHash::calls = 0;
+    for (auto it = map.begin(); it != map.end();)
+        it = map.erase(it);
+    CHECK(CollidingHash::calls == 0);
+    CHECK(map.empty());
 }
