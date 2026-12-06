@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstring>
 #include <cassert>
+#include <iterator>
 #include <vector>
 #include <unordered_map>
 #include <unordered_set>
@@ -37,7 +38,11 @@ enum OpCode : uint8_t {
     OP_COUNT = 8,
     OP_CONTAINS = 9,
     OP_INSERT_UNIQUE = 10,
-    OP_MAX = 11
+    OP_ERASE_ITER = 11,
+    OP_COPY = 12,
+    OP_REHASH = 13,
+    OP_MOVE = 14,
+    OP_MAX = 15
 };
 
 struct Op {
@@ -63,6 +68,23 @@ static std::vector<Op> parse_ops(const uint8_t* data, size_t size) {
 // ============================================================================
 // Fuzz a single HashMap type against oracle
 // ============================================================================
+template <typename MapT> static void verify_map(const MapT& m, const std::unordered_map<int, int>& ref) {
+    assert(m.size() == ref.size());
+    size_t iterated = 0;
+    for (auto it = m.begin(); it != m.end(); ++it) {
+        ++iterated;
+        auto rit = ref.find(it->first);
+        assert(rit != ref.end());
+        assert(it->second == rit->second);
+    }
+    assert(iterated == ref.size());
+    for (const auto& kv : ref) {
+        auto it = m.find(kv.first);
+        assert(it != m.end());
+        assert(it->second == kv.second);
+    }
+}
+
 template <typename MapT> static void fuzz_map(const std::vector<Op>& ops) {
     MapT m(2);
     m.max_load_factor(0.8f);
@@ -132,16 +154,77 @@ template <typename MapT> static void fuzz_map(const std::vector<Op>& ops) {
             }
             break;
         }
+        case OP_ERASE_ITER: {
+            if (m.empty())
+                break;
+            const size_t steps = static_cast<uint32_t>(op.key) % m.size();
+            auto it = m.begin();
+            std::advance(it, static_cast<std::ptrdiff_t>(steps));
+            const int key = it->first;
+            auto next = m.erase(it);
+            ref.erase(key);
+            if (next != m.end()) {
+                assert(ref.count(next->first) == 1);
+                assert(next->second == ref.at(next->first));
+            }
+            break;
+        }
+        case OP_COPY: {
+            if (m.size() > 256)
+                break;
+            MapT copy(m);
+            verify_map(copy, ref);
+            for (auto it = copy.begin(); it != copy.end();) {
+                if ((static_cast<uint32_t>(it->first) & 1u) == 0)
+                    it = copy.erase(it);
+                else
+                    ++it;
+            }
+            for (const auto& kv : ref) {
+                auto it = copy.find(kv.first);
+                if ((static_cast<uint32_t>(kv.first) & 1u) == 0)
+                    assert(it == copy.end());
+                else {
+                    assert(it != copy.end());
+                    assert(it->second == kv.second);
+                }
+            }
+            assert(m.size() == ref.size());
+            break;
+        }
+        case OP_REHASH:
+            m.rehash(std::min<size_t>(1u << 16, static_cast<size_t>(std::max(1, op.value))));
+            verify_map(m, ref);
+            break;
+        case OP_MOVE: {
+            MapT moved(std::move(m));
+            verify_map(moved, ref);
+            m = std::move(moved);
+            verify_map(m, ref);
+            break;
+        }
         default:
             break;
         }
     }
-    assert(m.size() == ref.size());
+    verify_map(m, ref);
 }
 
 // ============================================================================
 // Fuzz HashSet against oracle
 // ============================================================================
+template <typename SetT> static void verify_set(const SetT& s, const std::unordered_set<int>& ref) {
+    assert(s.size() == ref.size());
+    size_t iterated = 0;
+    for (auto it = s.begin(); it != s.end(); ++it) {
+        ++iterated;
+        assert(ref.count(*it) == 1);
+    }
+    assert(iterated == ref.size());
+    for (int key : ref)
+        assert(s.find(key) != s.end());
+}
+
 template <typename SetT> static void fuzz_set(const std::vector<Op>& ops) {
     SetT s(2, 0.8f);
     std::unordered_set<int> ref;
@@ -194,11 +277,56 @@ template <typename SetT> static void fuzz_set(const std::vector<Op>& ops) {
             }
             break;
         }
+        case OP_ERASE_ITER: {
+            if (s.empty())
+                break;
+            const size_t steps = static_cast<uint32_t>(op.key) % s.size();
+            auto it = s.begin();
+            std::advance(it, static_cast<std::ptrdiff_t>(steps));
+            const int key = *it;
+            auto next = s.erase(it);
+            ref.erase(key);
+            if (next != s.end())
+                assert(ref.count(*next) == 1);
+            break;
+        }
+        case OP_COPY: {
+            if (s.size() > 256)
+                break;
+            SetT copy(s);
+            verify_set(copy, ref);
+            for (auto it = copy.begin(); it != copy.end();) {
+                if ((static_cast<uint32_t>(*it) & 1u) == 0)
+                    it = copy.erase(it);
+                else
+                    ++it;
+            }
+            for (int key : ref) {
+                auto it = copy.find(key);
+                if ((static_cast<uint32_t>(key) & 1u) == 0)
+                    assert(it == copy.end());
+                else
+                    assert(it != copy.end());
+            }
+            assert(s.size() == ref.size());
+            break;
+        }
+        case OP_REHASH:
+            s.rehash(std::min<size_t>(1u << 16, static_cast<size_t>(std::max(1, op.value))));
+            verify_set(s, ref);
+            break;
+        case OP_MOVE: {
+            SetT moved(std::move(s));
+            verify_set(moved, ref);
+            s = std::move(moved);
+            verify_set(s, ref);
+            break;
+        }
         default:
             break;
         }
     }
-    assert(s.size() == ref.size());
+    verify_set(s, ref);
 }
 
 // ============================================================================

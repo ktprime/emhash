@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstring>
 #include <cassert>
+#include <iterator>
 #include <vector>
 #include <unordered_map>
 
@@ -16,6 +17,7 @@
 #include "emilib/emihmap2.hpp"
 #include "emilib/emihmap3.hpp"
 #include "emilib/emihmap4.hpp"
+#include "emilib/emihmap1m.hpp"
 
 // ============================================================================
 // Operation stream parsed from fuzzer input
@@ -31,7 +33,11 @@ enum OpCode : uint8_t {
     OP_EMPLACE = 7,
     OP_COUNT = 8,
     OP_CONTAINS = 9,
-    OP_MAX = 10
+    OP_ERASE_ITER = 10,
+    OP_COPY = 11,
+    OP_REHASH = 12,
+    OP_MOVE = 13,
+    OP_MAX = 14
 };
 
 struct Op {
@@ -57,6 +63,24 @@ static std::vector<Op> parse_ops(const uint8_t* data, size_t size) {
 // ============================================================================
 // Fuzz a single emilib HashMap type against oracle
 // ============================================================================
+template <typename MapT> static void verify_map(const MapT& m, const std::unordered_map<int, int>& ref) {
+    assert(m.size() == ref.size());
+    size_t iterated = 0;
+    for (auto it = m.begin(); it != m.end(); ++it) {
+        ++iterated;
+        auto rit = ref.find(it->first);
+        assert(rit != ref.end());
+        assert(it->second == rit->second);
+        assert(m.find(it->first) != m.end());
+    }
+    assert(iterated == ref.size());
+    for (const auto& kv : ref) {
+        auto it = m.find(kv.first);
+        assert(it != m.end());
+        assert(it->second == kv.second);
+    }
+}
+
 template <typename MapT> static void fuzz_map(const std::vector<Op>& ops) {
     MapT m;
     std::unordered_map<int, int> ref;
@@ -117,15 +141,64 @@ template <typename MapT> static void fuzz_map(const std::vector<Op>& ops) {
         case OP_CONTAINS:
             assert(m.contains(op.key) == (ref.count(op.key) > 0));
             break;
+        case OP_ERASE_ITER: {
+            if (m.empty())
+                break;
+            const size_t steps = static_cast<uint32_t>(op.key) % m.size();
+            auto it = m.begin();
+            std::advance(it, static_cast<std::ptrdiff_t>(steps));
+            const int key = it->first;
+            auto next = m.erase(it);
+            ref.erase(key);
+            if (next != m.end()) {
+                assert(ref.count(next->first) == 1);
+                assert(next->second == ref.at(next->first));
+            }
+            break;
+        }
+        case OP_COPY: {
+            if (m.size() > 256)
+                break;
+            MapT copy(m);
+            verify_map(copy, ref);
+            for (auto it = copy.begin(); it != copy.end();) {
+                if ((static_cast<uint32_t>(it->first) & 1u) == 0)
+                    it = copy.erase(it);
+                else
+                    ++it;
+            }
+            for (const auto& kv : ref) {
+                auto it = copy.find(kv.first);
+                if ((static_cast<uint32_t>(kv.first) & 1u) == 0)
+                    assert(it == copy.end());
+                else {
+                    assert(it != copy.end());
+                    assert(it->second == kv.second);
+                }
+            }
+            assert(m.size() == ref.size());
+            break;
+        }
+        case OP_REHASH:
+            m.rehash(std::min<size_t>(1u << 16, static_cast<size_t>(std::max(1, op.value))));
+            verify_map(m, ref);
+            break;
+        case OP_MOVE: {
+            MapT moved(std::move(m));
+            verify_map(moved, ref);
+            m = std::move(moved);
+            verify_map(m, ref);
+            break;
+        }
         default:
             break;
         }
     }
-    assert(m.size() == ref.size());
+    verify_map(m, ref);
 }
 
 // ============================================================================
-// libfuzzer entry: cycle through emilib1/2/3/4
+// libfuzzer entry: cycle through emilib1/2/3/4/1m
 // ============================================================================
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     if (size < 9)
@@ -134,7 +207,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     if (ops.empty())
         return 0;
 
-    uint8_t selector = data[0] % 4;
+    uint8_t selector = data[0] % 5;
     switch (selector) {
     case 0:
         fuzz_map<emilib::HashMap<int, int>>(ops);
@@ -145,8 +218,11 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     case 2:
         fuzz_map<emilib3::HashMap<int, int>>(ops);
         break;
-    default:
+    case 3:
         fuzz_map<emilib4::HashMap<int, int>>(ops);
+        break;
+    default:
+        fuzz_map<emilib1m::HashMap<int, int>>(ops);
         break;
     }
     return 0;

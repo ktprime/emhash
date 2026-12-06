@@ -22,6 +22,7 @@
 #include <string>
 #include <vector>
 #include <algorithm>
+#include <unordered_map>
 
 // ============================================================================
 // Type aliases for emilib-only maps
@@ -452,6 +453,65 @@ TEST_CASE("emilib1m iterator erase uses placement hints") {
             CHECK(map.erase(i) == 1);
             map.emplace(i, i + static_cast<uint64_t>(round));
         }
+    }
+
+    CollidingHash::calls = 0;
+    for (auto it = map.begin(); it != map.end();)
+        it = map.erase(it);
+    CHECK(CollidingHash::calls == 0);
+    CHECK(map.empty());
+}
+
+TEST_CASE("emilib1m repeated iterator-erase churn preserves lookup metadata") {
+    constexpr uint64_t n = 192;
+    EM1M map;
+    std::unordered_map<uint64_t, uint64_t> ref;
+    for (uint64_t i = 0; i < n; ++i) {
+        map.emplace(i, i + 1);
+        ref.emplace(i, i + 1);
+    }
+
+    for (int round = 0; round < 12; ++round) {
+        for (auto it = map.begin(); it != map.end();) {
+            const uint64_t key = it->first;
+            if ((key + static_cast<uint64_t>(round)) % 3 != 0) {
+                it = map.erase(it);
+                ref.erase(key);
+            } else {
+                ++it;
+            }
+        }
+
+        for (uint64_t i = 0; i < n; i += 2) {
+            const uint64_t value = i + static_cast<uint64_t>(round) + 1000;
+            const bool inserted = map.emplace(i, value).second;
+            const bool ref_inserted = ref.emplace(i, value).second;
+            CHECK(inserted == ref_inserted);
+        }
+
+        if (round % 3 == 2)
+            map.rehash(n * 2 + static_cast<size_t>(round) * 64);
+
+        REQUIRE(map.size() == ref.size());
+        for (uint64_t i = 0; i < n; ++i) {
+            auto it = map.find(i);
+            auto rit = ref.find(i);
+            CHECK((it == map.end()) == (rit == ref.end()));
+            if (rit != ref.end()) {
+                REQUIRE(it != map.end());
+                CHECK(it->second == rit->second);
+            }
+        }
+
+        EM1M copy(map);
+        for (const auto& entry : map) {
+            auto it = copy.find(entry.first);
+            REQUIRE(it != copy.end());
+            CHECK(it->second == entry.second);
+        }
+        for (auto it = copy.begin(); it != copy.end();)
+            it = copy.erase(it);
+        CHECK(copy.empty());
     }
 
     CollidingHash::calls = 0;
