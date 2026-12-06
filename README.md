@@ -68,11 +68,13 @@ emhash is a family of high-performance, **header-only** hash table implementatio
 
 ### 1. Include Header
 
-emhash is **header-only** — just copy one `.hpp` file to your project:
+emhash is **header-only** — no compiled library is required:
 
 ```bash
-# Option A: Copy directly (simplest, no build system needed)
-cp include/emhash/hash_table7.hpp /your/project/emhash/
+# Option A: Copy headers without a build system. Keep config.hpp next to the
+# emhash headers (some implementations include it), and copy include/emilib
+# too if you use emilib maps. Alternatively, use the amalgamated emhash.hpp.
+cp -r include/emhash /your/project/include/
 
 # Option B: Clone and include
 git clone https://github.com/ktprime/emhash.git
@@ -308,7 +310,7 @@ Contributions are welcome. Before opening a pull request:
 1. **Add or update tests** for any behavior change — see [tests/README.md](tests/README.md) for the suite layout and build commands.
 2. **Format your code** with `clang-format` (LLVM style, see [.clang-format](.clang-format)); CI enforces this via `format-check.yml`. CMake files are excluded from formatting.
 3. **Run the test suite locally** — at minimum the `quick_test` target.
-4. CI gates your PR against: unit/memory/stress/attack tests (GCC, Clang, MSVC), sanitizer builds (ASan/UBSan/MSan), C++17/20/23 compatibility, an 80% line-coverage floor, clang-tidy, and a benchmark regression gate (20% threshold).
+4. PR CI gates on unit/memory/stress/attack tests (GCC, Clang, MSVC), ASan/UBSan, C++17/23 compatibility, clang-tidy, and formatting/registration/version checks. Nightly runs add MSan, coverage with an 80% floor, and benchmark comparisons; benchmark results are informational rather than a blocking 20% regression gate.
 
 ### Development Conventions
 

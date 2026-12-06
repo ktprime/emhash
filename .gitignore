@@ -84,6 +84,7 @@ tests/.cache/
 tests/compile_commands.json
 tests/Makefile
 # Benchmark result data (local runs)
+/mbench_results.csv
 bench/results_*/
 # Fuzz test binaries and crash files (source .cpp files are tracked)
 tests/fuzz/bin/
