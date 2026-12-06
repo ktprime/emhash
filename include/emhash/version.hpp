@@ -18,8 +18,7 @@
 
 #define EMHASH_VERSION_BEFORE(major, minor, patch) (!EMHASH_VERSION_AT_LEAST(major, minor, patch))
 
-#ifdef __cplusplus
-#if __cplusplus >= 201703L
+#if defined(__cplusplus) && (__cplusplus >= 201703L || (defined(_MSVC_LANG) && _MSVC_LANG >= 201703L))
 namespace emhash {
 
 inline constexpr int version_major = EMHASH_VERSION_MAJOR;
@@ -29,5 +28,4 @@ inline constexpr int version_code = EMHASH_VERSION_CODE;
 inline constexpr const char* version_string = EMHASH_VERSION_STRING;
 
 } // namespace emhash
-#endif
 #endif
