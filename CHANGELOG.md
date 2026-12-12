@@ -7,13 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-12
+
 ### Changed
+- Core map surface aligned with the usual `std::unordered_map` shapes on emhash5-9 and emilib1-3: `find` returns an iterator, `count`/`erase(key)` return `size_type`, `at`/`operator[]` return mapped references, `insert` returns `pair<iterator, bool>` (or an iterator with a hint), `emplace` accepts pair/piecewise construction, and `erase(first, last)` returns an iterator. `emhash8::key_type` is no longer `const`
+- Implementation extensions (legacy hash overloads, `try_get`/`try_set`/`set_get`, `insert_unique`/`emplace_unique`) keep working by default but are hidden when `EMH_NO_NONSTD_API` is defined; internal call sites moved to private `insert_unique_impl` helpers so the strict mode still builds
+- README API/feature matrices list only the standard surface; the optional extensions are documented in `docs/api.md`
+- `docs/performance.md` and `docs/performance_tracking.md`: replaced the AMD 5800H / Windows 10 / GCC 11.3 numbers with WSL2 Ubuntu 22.04 / GCC 16.0.1 measurements (10M `uint64_t` keys, best of 3, `volatile` sink so no timed loop is optimized away, 9 implementations in the main table), and the high-load table reports a measured 99.9% load factor. The stale `highload_test.cpp` command was replaced with the working `quick_bench`/`comprehensive_bench` invocations
 - Removed the `EMH_EXT` compile gate: `try_get`/`try_set` that were hidden inside `#ifdef EMH_EXT` blocks in `hash_table5/6/7.hpp` are now unconditionally compiled (zero runtime cost — plain inline non-virtual functions). `try_get` becomes uniform across all 8 map implementations (emhash5-7 expose both the `bool try_get(key, out&)` and `ValueT* try_get(key)` shapes); `try_set` becomes available on emhash5 in addition to emhash8 and emilib1-3
 - Removed `get_or_return_default()` from `hash_table5/6/7/8.hpp` (legacy `EMH_EXT`-era convenience API, superseded by `try_get`/`at`); the dedicated LRU containers keep their own copies. README heterogeneous-lookup row corrected: `find`/`contains`/`count`/`at`/pointer-form `try_get` are open templates on every implementation and work heterogeneously with a transparent hash & equality (verified for emilib4); only heterogeneous `erase`/value-form `try_get` remain emhash8-exclusive
 - API audit cleanups (2026-10): (1) removed emhash8's ambiguous pointer-form `try_get(key, uint64_t key_hash)` — for integral value types it made `try_get(key, val)` an ambiguous call (compile error in multi-header builds, silently wrong overload elsewhere); the 3-arg `try_get(key, out, hash(key))` and the plain forms remain. (2) emilib1-3 maps and emilib2/3 sets: the raw-bucket `_erase(size_t)` is now private (a bare int argument silently converted to a bucket index and erased the wrong element); the public fast-erase surface is `_erase(const_iterator)`/`_erase(iterator)`. (3) emilib range `insert(first, last)` and emilib3's range constructor are SFINAE-constrained to real iterators, so `insert(3, 4)` is now a compile error instead of int-as-iterator UB. (4) Verified `merge` (emhash5-8, emilib1-3) and set `erase_if`/`merge` against `std::unordered_map`/`std::unordered_set` ground truth (300 randomized rounds + 5000-element rehash-heavy runs) — all correct; the previously documented key-loss/runtime-issue footnotes were removed from the README matrices
 - `bench/martin_bench.cpp`: case 1-8 APIs take the hash map type as a template parameter, matching cases 9-15; each case function constructs its own table after the `show_name` filter
 
 ### Added
+- `tests/unit/test_std_subset.cpp`: every map is compiled with `EMH_NO_NONSTD_API` and the test asserts the hidden extensions are gone while the standard surface keeps working; registered in `scripts/ci_local.sh`, `.github/test-list.sh` and the CI matrices
+- Compile-time contract additions in `tests/unit/test_api_contract.cpp` for the standard modifier shapes: `insert`/`emplace`/`erase` return types, converting `insert`, hint `insert`, piecewise `emplace` and range `erase`
+- Container-level `size_type` on emhash5-9 and emilib1-3; `hash(key)` + `find_with_hash(key, hash)` is the portable precomputed-hash pair on emhash5-9
+- `bench/martin_bench.cpp`: case registry with `-DMB_ONE_MAP=<id|index>` compile-time trimming (also `cmake -DMB_ONE_MAP=...` and `make mb ONE=...`), so one map's instantiations can be built at a time; emhash9 joins the map registry
+- emhash9 added to `bench/bstring.cpp`, `bench/buint64.cpp`, `bench/tbench.cpp`, `bench/hash_join.cpp`, `bench/hash_join2.cpp` and `bench/comprehensive_bench.cpp`; CMake exposes the `MB_ONE_MAP` option, adds the `jbench` target and treats OpenMP as optional
 - Range constructor `(first, last)` for `emilib2::HashSet` (emilib3 already had one); emilib sets' range constructors are constrained to real iterators
 - API-parity backfill across implementations (no behavioral cost): `hash_function()`/`key_eq()` accessors on emilib1-4 maps and emilib2/3 sets; `emplace_hint` (hint accepted and ignored) on emilib1-4 maps and emilib2/3 sets; `insert_unique(value_type)` overload on emilib1-4 maps; void `_erase` fast-erase on `emhash8::HashMap`/`emhash8::HashSet`/emilib4; single-element `erase(it)` now returns the iterator to the next element on emilib1-4 maps and emilib3 set (advancing before erasing, the same code path as a normal `++` walk)
 - `iterator` -> `const_iterator` conversion on emilib1/2/3 maps and emilib3 set is now implicit (required by the standard container convention; it was `explicit`)
@@ -158,7 +169,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Comprehensive benchmark suite
 - Third-party comparison benchmarks
 
-[Unreleased]: https://github.com/ktprime/emhash/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/ktprime/emhash/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/ktprime/emhash/compare/v1.3.0...v1.4.0
+[1.3.0]: https://github.com/ktprime/emhash/compare/v1.2.0...v1.3.0
+[1.2.0]: https://github.com/ktprime/emhash/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/ktprime/emhash/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/ktprime/emhash/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/ktprime/emhash/releases/tag/v1.0.0
