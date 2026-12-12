@@ -8,7 +8,7 @@
 [![CI](https://github.com/ktprime/emhash/actions/workflows/ci.yml/badge.svg)](https://github.com/ktprime/emhash/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/badge/version-1.3.0-green.svg)](https://github.com/ktprime/emhash/releases)
 
-emhash is a family of high-performance, **header-only** hash table implementations designed for maximum performance and memory efficiency. Through innovative collision resolution strategies and cache optimization techniques, emhash demonstrates exceptional performance across various benchmarks.
+emhash is a family of high-performance, **header-only** hash table implementations designed for maximum performance and memory efficiency. It includes several collision-resolution and memory-layout variants; choose according to your workload and validate with your own keys, values and compiler. See the benchmark notes for methodology and results.
 
 ---
 
@@ -29,37 +29,32 @@ emhash is a family of high-performance, **header-only** hash table implementatio
 ## Core Features
 
 ### Extreme Performance
-- **High load factor support**: Set load factor up to **0.999** via `EMH_HIGH_LOAD` macro (available in `hash_table5/7/8`) or `max_load_factor()` (emhash6/7)
-- **No tombstones**: Performance does not degrade even with frequent insert/erase operations
-- **Smart collision resolution**: Three-way hybrid strategy combining linear probing, quadratic probing, and bidirectional search
-- **Cache-friendly design**: Single array inline storage minimizes memory footprint and maximizes cache hit rate
+- **High load factor support**: `max_load_factor()` accepts values up to **0.999** on emhash5-8; emhash9 clamps to the same upper bound (default 0.80). Very high load factors can increase probing and are workload-dependent.
+- **Tombstone-free variants**: emhash5-9 use repair/backward-shift or slot reuse rather than conventional tombstones; emilib2-4 use tombstone metadata and may degrade under erase-heavy churn
+- **Collision strategies**: emhash5 uses hybrid linear/quadratic/bidirectional probing; other generations use group probing, chain repair or indexed dense-slot layouts
+- **Cache-friendly layouts**: inline storage or split index + dense value arrays, depending on the implementation
 
 ### Memory Optimization
-- **Compact layout**: Significant memory savings when `sizeof(key) % 8 != sizeof(value) % 8`
-  - Example: `hash_map<uint64_t, uint32_t>` saves **1/3** memory compared to `hash_map<uint64_t, uint64_t>`
+- **Compact layout**: Some emhash generations use separate metadata/index and value storage to reduce padding for key/value combinations with different alignment or sizes
+  - The exact savings depend on the implementation, allocator and load factor; measure `sizeof(value_type)`, bucket metadata and capacity for your key/value types
 - **Dynamic shrinking**: `shrink_to_fit()` releases unused memory
 
 ### Extended Features
 | Feature | Description |
 |---------|-------------|
-| `insert_unique` | Direct insertion without lookup (performance boost) |
-| `try_get` | Returns pointer to value, `nullptr` if key not found |
-| `try_set` | Set value if key exists, do nothing if it doesn't (emhash5/8, emilib1/2/3) |
-| `set_get` | Updates value and returns old value (emhash5/8, emilib1/2/3) |
-| `_erase` | Faster void-returning delete (skips the iterator return) |
-| Heterogeneous lookup | `find`/`contains`/`count`/`at`/`try_get` are open templates on every implementation: with a transparent hash & equality (e.g. `is_transparent` + `std::equal_to<>`) they accept `std::string_view` / `const char*` without building a temporary `std::string`. Heterogeneous `erase(key)` is emhash8-only |
+| Heterogeneous lookup | With transparent hash & equality comparators, `find`/`contains`/`count` accept compatible keys such as `std::string_view` without constructing a temporary `std::string` on the listed maps; `at` support varies by implementation. Heterogeneous `erase(key)` is available on emhash8 and emhash9 — see the feature matrix and footnotes |
 | **LRU Mode** | Enable LRU cache optimization with `EMH_LRU_SET`, or use the dedicated [lru_size.hpp](include/emhash/lru_size.hpp) / [lru_time.hpp](include/emhash/lru_time.hpp) caches |
 
 ### Recent Changes (1.3.x)
 - **emhash9**: new group-index map — 88-byte blocks of 16 SIMD-compared fingerprints with per-hash-class overflow counters, backed by a dense pairs vector ([hash_table9.hpp](include/emhash/hash_table9.hpp))
 - **emilib4**: experimental Swiss-table variant (see [ADR 007](docs/adr/007-emihmap4-swiss-table-experiment.md))
 - **Custom allocators** on emilib1-4 maps (trailing `AllocT` template parameter, allocator-extended constructors)
-- **API audit**: uniform `try_get`/`try_emplace`/`insert_unique` surface across all implementations, enforced by the compile-time [contract test](tests/unit/test_api_contract.cpp)
+- **API audit**: standard core surface plus `try_emplace` coverage with explicitly documented deviations, enforced by compile-time [contract tests](tests/unit/test_api_contract.cpp); define `EMH_NO_NONSTD_API` for a std-only surface
 - **emhash8 highlights** (since v1.1.0): zero-cost default construction, heterogeneous string lookup, opt-in `EMH_POD_HASH`, ADL `swap`
 
 ### Platform Support
 - **Operating Systems**: Windows, Linux, macOS
-- **Processors**: x86_64, ARM64 (Apple M1/M2, AMD, Intel)
+- **Processors**: x86_64 (Intel/AMD), ARM64 (including Apple Silicon)
 - **Compilers**: GCC, Clang, MSVC (C++17/20/23)
 
 ---
@@ -94,7 +89,7 @@ git clone https://github.com/ktprime/emhash.git
 ```
 
 ```cpp
-#include "emhash/hash_table7.hpp"  // Or emhash/hash_table[5-8].hpp
+#include "emhash/hash_table7.hpp"  // Or emhash/hash_table[5-9].hpp
 ```
 
 ### 2. Basic Usage
@@ -111,7 +106,7 @@ int main() {
     // Insert elements (multiple ways)
     map[1] = "one";
     map.emplace(2, "two");
-    map.insert_unique(3, "three");  // Best performance, key must be unique
+    map.insert({3, "three"});
 
     // Find element
     auto it = map.find(2);
@@ -119,10 +114,8 @@ int main() {
         std::cout << "Found: " << it->second << "\n";
     }
 
-    // try_get: returns pointer, more concise
-    if (auto* pval = map.try_get(3)) {
-        std::cout << "Value: " << *pval << "\n";
-    }
+    // Access with a bounds-checked lookup
+    std::cout << "Value: " << map.at(3) << "\n";
 
     // Iterate
     for (const auto& [key, value] : map) {
@@ -193,40 +186,31 @@ Consider emilib2 (Swiss Table) if:
 | Version | Best For | Key Strengths | Weaknesses |
 |---------|----------|---------------|------------|
 | **emhash5** | Small tables, memory-constrained | Small-size optimization (`EMH_SMALL_SIZE`), 3-way hybrid probing | Slower than emhash6 at high load factor |
-| **emhash6** | Find/erase-heavy, integer keys | Bitmask-accelerated empty-slot search, fastest find/erase | Extra memory for bitmask array |
+| **emhash6** | Find/erase-heavy, integer keys | Bitmask-accelerated empty-slot search; often competitive for find/erase-heavy integer workloads | Extra memory for bitmask array; benchmark on your workload |
 | **emhash7** | General purpose, mixed workloads | Chain repair on erase (no tombstones), stable at 0.9+ LF | Erase slightly slower than emhash5/6 |
 | **emhash8** | Iteration-heavy, large KV types | Split-index + dense pairs, sequential iteration, fast copy/move | Extra memory for separate index array |
-| **emhash9** | Insert-heavy, large tables (new) | 16-slot SIMD fingerprint groups + overflow counters, dense pairs iteration | New & less battle-tested; swap-erase reorders iteration; no `try_set`/`set_get` |
+| **emhash9** | Insert-heavy, large tables (new) | 16-slot SIMD fingerprint groups + overflow counters, dense pairs iteration | New & less battle-tested; swap-erase reorders iteration |
 | **emilib2/3** | Read-heavy at scale (GCC) | SIMD group probing (16 buckets/cycle), excellent iteration | Tombstone accumulation under mixed workloads; insert slower on Clang; **emilib2ss may hang under extreme hash collision attack** — use emilib2o or emilib2s |
-| **emilib4** | Experimental Swiss-table variant | Fast insert on Clang, dense iteration | Tombstone accumulation (no backward shift); no `try_set`/`set_get`; fixed LF 0.875 |
+| **emilib4** | Experimental Swiss-table variant | Fast insert on Clang, dense iteration | Tombstone accumulation (no backward shift); fixed LF 0.875 |
 
 ### Feature Matrix
 
 | Feature | emhash5 | emhash6 | emhash7 | emhash8 | emhash9 | emilib1/2/3 | emilib4 |
 |---------|---------|---------|---------|---------|---------|-------------|---------|
 | High load factor (0.9+) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
-| `try_set` | ✅ | ❌ | ❌ | ✅ | ❌ | ✅ | ❌ |
-| `set_get` | ✅¹ | ❌ | ❌ | ✅¹ | ❌ | ✅² | ❌ |
-| Precomputed `hash(key)` lookup | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
-| Heterogeneous `erase`/`try_get(key, out)` (transparent hash) | ❌ | ❌ | ❌ | ✅⁵ | ❌ | ❌ | ❌ |
+| Heterogeneous `erase` (transparent hash) | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ |
 | SIMD acceleration | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ |
 | No tombstones | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
-| Bidirectional iterator | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
+| Iterator category | Forward | Forward | Forward | Bidirectional | Random access | Forward | Forward |
 | Dense pairs iteration | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
 
 > API presence is enforced by [`tests/unit/test_api_contract.cpp`](tests/unit/test_api_contract.cpp) (compile-time contract) and audited against the headers at release time.
 >
-> Uniformly available on all map implementations (hence not listed above): `try_get`³ ⁴ (emhash5-8 expose both `bool try_get(key, out&)` and `ValueT* try_get(key)`; emilib exposes the pointer form only), `try_emplace` including the zero/multi value-arg forms (issue #104), `insert_or_assign`, `erase_if`, `contains`, `at`, `count`, `reserve`/`rehash`, `shrink_to_fit`, member `swap`, `operator==`/`operator!=`, custom allocator (`AllocT` as the trailing template parameter, allocator-extended constructors, `get_allocator`).
+> Common map surface: `try_emplace` including the zero/multi value-arg forms (issue #104), `insert_or_assign`, `erase_if`, `contains`, `at`, `count`, `reserve`/`rehash`, `shrink_to_fit`, member `swap`, `operator==`, and custom allocator support. On emhash5-9 and emilib1-3, the core calls follow the usual `std::unordered_map` shapes: `find` returns an iterator, `count`/`erase(key)` return `size_type`, `at`/`operator[]` return mapped references, `insert` returns `pair<iterator, bool>` (or an iterator with a hint), `emplace` accepts pair/piecewise construction, and `erase(first, last)` returns an iterator. Explicit `operator!=` coverage varies in C++17; C++20/23 can synthesize it from `operator==`. All listed maps take a trailing `AllocT` and provide `get_allocator`, though not every allocator-extended constructor is identical across implementations.
 >
-> ¹ Shape: `ValueT set_get(key, val)` (get-or-insert), plus a `bool set_get(key, val, old_out)` overload.
+> ¹ Transparent lookup requires both a hash and equality comparator that opt into heterogeneity. `find`/`contains`/`count` are templates on all listed maps; `at` is heterogeneous on emilib1-4 and emhash8, while emhash5/6/7/9 currently take the exact `key_type`. Heterogeneous `erase(key)` is available on emhash8 and emhash9.
 >
-> ² Shape: `bool set_get(key, val, old_out)` only (no 2-arg form).
->
-> ³ Shape: `bool try_get(key, out&)`. (The ambiguous pointer-form `try_get(key, uint64_t hash)` overload was removed; for a precomputed hash use `try_get(key, out, hash(key))`.)
->
-> ⁴ Shape: `ValueT* try_get(key)` (returns nullptr when absent).
->
-> ⁵ Heterogeneous `erase(sv)` and value-form `try_get(sv, out)` exist only on emhash8 (`emhash8::string_hash` + `std::equal_to<>`); the lookup side (`find`/`contains`/`count`/`at`/pointer-form `try_get`) is an open template on every implementation.
+> ² Define `EMH_NO_NONSTD_API` before including a map to hide implementation extensions and keep only the standard surface on emhash5-9 and emilib1-3. See [docs/api.md](docs/api.md#standard-only-mode) for details.
 >
 > Hash sets (`emhash2/4/8::HashSet`, `emilib2/3::HashSet`) mirror the corresponding map structures; set API surface is covered by the same contract test.
 
@@ -234,18 +218,18 @@ Consider emilib2 (Swiss Table) if:
 
 | Feature | emhash2 | emhash4 | emhash8 | emilib2 | emilib3 |
 |---------|---------|---------|---------|---------|---------|
-| High load factor (0.9+) | ✅⁹ | ✅ | ✅ | ❌⁹ | ✅ |
-| Custom allocator | ✅ | ✅ | ✅ | ❌¹⁰ | ❌¹⁰ |
+| High load factor (0.9+) | ✅³ | ✅ | ✅ | ❌³ | ✅ |
+| Custom allocator | ✅ | ✅ | ✅ | ❌⁴ | ❌⁴ |
 | SIMD acceleration | ❌ | ❌ | ❌ | ✅ | ✅ |
 | No tombstones | ✅ | ✅ | ✅ | ❌ | ❌ |
 | Bidirectional iterator | ❌ | ❌ | ✅ | ❌ | ❌ |
 | Dense storage iteration | ❌ | ❌ | ✅ | ✅ | ✅ |
 
-> Uniformly available on all sets (hence not listed above): `insert`/`insert_unique`, `contains`, `count`, `try_emplace` (insert-if-absent), `erase_if`, `reserve`/`rehash`, `shrink_to_fit`, member `swap`, `operator==`/`operator!=`.
+> Uniformly available on all sets (hence not listed above): `insert`, `contains`, `count`, `try_emplace` (insert-if-absent), `erase_if`, `reserve`/`rehash`, `shrink_to_fit`, member `swap`, `operator==`/`operator!=`.
 >
-> ⁹ emhash2 defaults to load factor 0.95; emilib2's `max_load_factor(float)` is a no-op (fixed at 7/8 = 0.875); emilib3 accepts up to 0.999. Note the emilib2 *map* does support a settable load factor — this divergence is set-only.
+> ³ emhash2 defaults to load factor 0.95; emilib2's `max_load_factor(float)` is a no-op (fixed at 7/8 = 0.875); emilib3 accepts up to 0.999. Note the emilib2 *map* does support a settable load factor — this divergence is set-only.
 >
-> ¹⁰ emilib *maps* support custom allocators; the emilib *sets* do not take an `AllocT` template parameter.
+> ⁴ emilib *maps* support custom allocators; the emilib *sets* do not take an `AllocT` template parameter.
 
 See [Performance Overview](docs/performance.md) for detailed benchmark numbers.
 
@@ -253,7 +237,7 @@ See [Performance Overview](docs/performance.md) for detailed benchmark numbers.
 
 ## Testing
 
-The test suite is in [`tests/`](tests/) and requires **no third-party dependencies** — only emhash/emilib headers.
+The test suite is in [`tests/`](tests/) and is self-contained: doctest is vendored under `tests/common/`, so no external test package is required. Building the multi-threaded tests uses the system thread library.
 
 ### Quick Start
 
@@ -309,15 +293,15 @@ Contributions are welcome. Before opening a pull request:
 
 1. **Add or update tests** for any behavior change — see [tests/README.md](tests/README.md) for the suite layout and build commands.
 2. **Format your code** with `clang-format` (LLVM style, see [.clang-format](.clang-format)); CI enforces this via `format-check.yml`. CMake files are excluded from formatting.
-3. **Run the test suite locally** — at minimum the `quick_test` target.
-4. PR CI gates on unit/memory/stress/attack tests (GCC, Clang, MSVC), ASan/UBSan, C++17/23 compatibility, clang-tidy, and formatting/registration/version checks. Nightly runs add MSan, coverage with an 80% floor, and benchmark comparisons; benchmark results are informational rather than a blocking 20% regression gate.
+3. **Run the test suite locally** — build the tests first, then run at least the `quick_test` target.
+4. PR CI gates on unit/memory tests and selected stress/attack tests (GCC, Clang, MSVC), ASan/UBSan, C++17/23 compatibility, and formatting/registration/version checks; clang-tidy is also configured in CI. Nightly runs add MSan, TSan, C++26, coverage with an 80% floor, and benchmark comparisons; benchmark regressions currently produce warnings rather than a blocking failure.
 
 ### Development Conventions
 
-- **API contract**: all map implementations (emhash5-8 and emilib1-4) expose the same core surface; this is enforced at compile time by [tests/unit/test_api_contract.cpp](tests/unit/test_api_contract.cpp). Documented deviations (e.g. only emhash5 has `try_emplace(hint, ...)`) are asserted there too — flipping an assertion requires updating the documentation in the same PR.
+- **API contract**: emhash5-8 and emilib1-4 have their common core surface checked at compile time by [tests/unit/test_api_contract.cpp](tests/unit/test_api_contract.cpp); emhash9 is included in the shared type lists and has its own [test_emhash9.cpp](tests/unit/test_emhash9.cpp). Documented deviations (e.g. only emhash5 has `try_emplace(hint, ...)`) are asserted there too — flipping an assertion requires updating the documentation in the same PR.
 - **Performance evidence grading**: trust conclusions in this order — allocation counts > instruction counts (e.g. valgrind callgrind) > consistent multi-compiler / multi-scale trends > single-run wall-clock numbers. Single-point ns/op comparisons are not valid regression evidence; measurement noise on typical dev machines can exceed ±10-50%.
-- **Optimization acceptance**: an optimization lands only with interleaved A/B benchmark data showing it is faster; otherwise keep the simpler code.
-- **Cross-implementation sync**: API and conformance changes must be applied to all four hash_table implementations (5/6/7/8) in the same PR and covered by the contract test above.
+- **Optimization acceptance**: performance changes should include interleaved A/B benchmark data; correctness fixes and simplifications do not require a speedup claim.
+- **Cross-implementation sync**: when changing a shared API or invariant, update all affected implementations (currently emhash5-9 and the supported emilib maps) in the same PR and extend the shared contract/conformance tests where applicable.
 
 ---
 
@@ -337,7 +321,7 @@ emhash has been validated by multiple well-known third-party benchmarks:
 
 ### Benchmark Code
 
-- [Comprehensive Benchmark](bench/ebench.cpp)
+- [Comprehensive Benchmark](bench/comprehensive_bench.cpp) — the maintained multi-workload comparison; the older [ebench.cpp](bench/ebench.cpp) remains in `bench/`
 - [Martin's 15-workload comparison](bench/martin_bench.cpp) — template-based cases, results written to `mbench_results.csv` (see [bench/README.md](bench/README.md))
 
 ### Reproducible Benchmarks

@@ -2,83 +2,93 @@
 
 ## Performance Comparison with Mainstream Implementations (lower is better)
 
-Test Environment: AMD 5800H / Windows 10 / GCC 11.3
+Test environment: AMD Ryzen 7 5800H (16 threads) / WSL2 Ubuntu 22.04 / GCC 16.0.1
 
-| Operation | emhash7 | emhash8 | emhash6 | emhash5 | phmap | absl | std::unordered_map |
-|-----------|---------|---------|---------|---------|-------|------|-------------------|
-| Insert (10M) | 66.0 | 95.6 | 63.6 | 64.7 | 59.5 | 53.2 | 295 |
-| Find Hit | 16.9 | 18.3 | 15.1 | 16.6 | 36.4 | 22.6 | 33.0 |
-| Find Miss | 18.1 | 18.1 | 17.0 | 18.8 | 19.7 | 11.7 | 52.0 |
-| Erase | 20.4 | 46.3 | 24.0 | 22.3 | 56.2 | 41.5 | 293 |
-| Iterate | 0.74 | 0.00 | 0.75 | 4.75 | 3.46 | 3.49 | 62.6 |
+Build flags: `-O3 -march=native -DNDEBUG -std=c++17`
 
-> **Note**: emhash8's iteration time of 0.00 ms indicates extremely fast iteration due to its contiguous memory layout (actual time is < 0.005 ms).
+Workload: 10M `uint64_t` keys mapped to `uint64_t` values; each phase runs 10M
+operations after a `reserve(N)` insert phase; best of 3 runs. The loops feed a
+`volatile` sink so no lookup/iteration is optimized away.
+
+| Operation | emhash5 | emhash6 | emhash7 | emhash8 | emhash9 | emilib2 | phmap | absl | std::unordered_map |
+|-----------|---------|---------|---------|---------|---------|---------|-------|------|--------------------|
+| Insert (10M) | 520 | 611 | 797 | 708 | 750 | 815 | 1079 | 979 | 2738 |
+| Find Hit | 259 | 251 | 259 | 253 | 334 | 400 | 413 | 517 | 548 |
+| Find Miss | 211 | 196 | 218 | 201 | 274 | 263 | 218 | 277 | 673 |
+| Erase | 326 | 449 | 433 | 607 | 771 | 461 | 788 | 960 | 3417 |
+| Iterate | 59 | 29 | 27 | 8.1 | 6.2 | 22 | 40 | 42 | 508 |
+
+All numbers are milliseconds. Absolute timings depend heavily on CPU, compiler,
+allocator and key distribution — reproduce on your own hardware before choosing
+an implementation.
+
+> **Note**: the dense-pairs layout of emhash8/emhash9 (and the SIMD group layouts
+> of emilib2-4) makes full iteration an order of magnitude cheaper than on
+> node-based `std::unordered_map`.
 
 ## Excellent Performance at High Load Factors
 
-Even at an extreme load factor of **0.999**, emhash maintains outstanding performance:
+Even at an extreme load factor of **0.999**, emhash maintains usable performance:
 
 ```cpp
 emhash7::HashMap<int64_t, int> myhash(1 << 20, 0.999f);
-// Insert 1M+ elements without rehash
-// Stable insert/erase performance without degradation
+// Insert ~1M elements without rehash
+// Insert/erase keep working at 99.9% occupancy
 ```
 
 ### How it works
 
 ```cpp
-// Compile: g++ -O3 -march=native -I../include -I../thirdparty -std=c++17 -DEMH_HIGH_LOAD=123456 comprehensive_bench.cpp
+// Compile: g++ -O3 -march=native -I../include -std=c++17 highload_bench.cpp
 
 #include "emhash/hash_table7.hpp"
 
 static void RunHighLoadFactor()
 {
-    std::random_device rd;
-    const auto rand_key = rd();
-    WyRand srngi(rand_key), srnge(rand_key);
+    const auto max_lf = 0.999f; // <= 0.999f
+    const auto vsize  = 1u << 20; // must be a power of two
 
-    const auto max_lf   = 0.999f; //<= 0.999f
-    const auto vsize    = 1u << (20 + rand_key % 6); //must be power of 2
-    emhash7::HashMap<int64_t, int> myhash(vsize, max_lf);
+    emhash7::HashMap<int64_t, int> myhash;
+    myhash.max_load_factor(max_lf);
+    myhash.reserve(vsize); // bucket_count stays a power of two
 
+    const auto n = size_t(myhash.bucket_count() * max_lf);
     auto nowus = getus();
-    for (size_t i = 0; i < size_t(vsize * max_lf); i++)
-        myhash.emplace(srngi(), i);
-    assert(myhash.bucket_count() == vsize); //no rehash
-
+    for (size_t i = 0; i < n; i++)
+        myhash.emplace(srngi(), (int)i);
     const auto insert_time = getus() - nowus; nowus = getus();
-    //erase & insert at a fixed load factor
-    for (size_t i = 0; i < vsize; i++) {
-        myhash.erase(srnge()); //erase an old key
-        myhash[srngi()] = 1;   //insert a new key
+
+    // erase & insert at a fixed load factor
+    for (size_t i = 0; i < n / 2; i++) {
+        myhash.erase(srnge()); // erase an old key
+        myhash[srngi()] = 1;   // insert a new key
     }
     const auto erase_time = getus() - nowus;
     printf("vsize = %d, load factor = %.4f, insert/erase = %ld/%ld ms\n",
         vsize, myhash.load_factor(), insert_time / 1000, erase_time / 1000);
-    assert(myhash.load_factor() >= max_lf - 0.001);
 }
 ```
 
 Full benchmark code with multi-version comparison: [bench/comprehensive_bench.cpp](https://github.com/ktprime/emhash/blob/master/bench/comprehensive_bench.cpp)
 
-### Real benchmark results (1M buckets, LF=0.999, compiled with `-DEMH_HIGH_LOAD=123456`)
+### Real benchmark results (1M buckets, LF=0.999)
 
-Test Environment: AMD 5800H / Windows 10 / GCC 11.3
+Test environment: AMD Ryzen 7 5800H / WSL2 Ubuntu 22.04 / GCC 16.0.1, `-O3 -march=native -DNDEBUG`.
 
-| hashmap          | Insert(ms) | Erase+Insert(ms) | LF    |
-|------------------|------------|------------------|------|
-| emhash7::HashMap |         44 |              118 | 99.9 |
-| emhash6::HashMap |         38 |              202 | 99.9 |
-| emhash5::HashMap |         42 |               90 | 99.9 |
-| emhash8::HashMap |         49 |              110 | 99.9 |
+| hashmap | Insert(ms) | Find Hit(ms) | Find Miss(ms) | Iterate(ms) | Erase+Insert(ms) | LF% |
+|---------|------------|--------------|---------------|-------------|------------------|-----|
+| emhash7::HashMap | 150 | 56 | 63 | 3.7 | 245 | 99.9 |
+| emhash6::HashMap | 152 | 58 | 53 | 5.4 | 235 | 99.9 |
+| emhash5::HashMap | 200 | 61 | 51 | 3.4 | 1163 | 99.9 |
+| emhash8::HashMap | 203 | 55 | 43 | 1.9 | 698 | 99.9 |
 
-| hashmap          | Fhit(ms) | Fmiss(ms) | Iter(ms) | LF    |
-|------------------|----------|-----------|----------|------|
-| emhash7::HashMap |       18 |        21 |        2 | 99.9 |
-| emhash6::HashMap |       15 |        18 |        2 | 99.9 |
-| emhash5::HashMap |       17 |        17 |        1 | 99.9 |
-
-> Other hash maps (absl, phmap, ska, tsl, robin_hood) cannot run at 0.999 LF — they either cap max_load_factor at ~0.875 or suffer catastrophic clustering.
+> At 99.9% occupancy every lookup walks long probe chains, so absolute timings
+> are several times worse than the 0.8–0.9 range. emhash5 and emhash8 pay the
+> most for erase+insert churn at this density; prefer emhash7 or emhash6 if you
+> really need to operate at 0.999.
+>
+> Other hash maps (absl, phmap, ska, tsl, robin_hood) cannot run at 0.999 LF —
+> they either cap `max_load_factor` at ~0.875 or suffer catastrophic clustering.
 
 ## Performance Charts
 

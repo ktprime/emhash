@@ -7,46 +7,58 @@ performance evolution and detect regressions.
 
 | Component | Specification |
 |-----------|---------------|
-| CPU | AMD 5800H |
-| OS | Windows 10 |
-| Compiler | GCC 11.3 |
-| Build | `-O3 -march=native -std=c++17` |
+| CPU | AMD Ryzen 7 5800H (8 cores / 16 threads) |
+| OS | WSL2 Ubuntu 22.04 (x86_64) |
+| Compiler | GCC 16.0.1 |
+| Build | `-O3 -march=native -DNDEBUG -std=c++17` |
 
-## Baseline: v1.1.0 (2026-06-13)
+## Baseline: commit 63f41785 (2026-12-06)
 
-Source: [README.md](../README.md) performance section.
+Source: [performance.md](performance.md), measured with the same harness as
+[bench/quick_bench.cpp](../bench/quick_bench.cpp): 10M `uint64_t` keys and
+values, 10M operations per phase after `reserve(N)`, best of 3 runs, and a
+`volatile` sink consuming every result so no loop is optimized away.
 
-### Throughput (10M elements, integer keys)
+### Throughput (10M elements, integer keys, ms — lower is better)
 
-| Operation | emhash5 | emhash6 | emhash7 | emhash8 | phmap | absl | std::unordered_map |
-|-----------|---------|---------|---------|---------|-------|------|-------------------|
-| Insert    | 64.7    | 63.6    | 66.0    | 95.6    | 59.5  | 53.2 | 295               |
-| Find Hit  | 16.6    | 15.1    | 16.9    | 18.3    | 36.4  | 22.6 | 33.0              |
-| Find Miss | 18.8    | 17.0    | 18.1    | 18.1    | 19.7  | 11.7 | 52.0              |
-| Erase     | 22.3    | 24.0    | 20.4    | 46.3    | 56.2  | 41.5 | 293               |
-| Iterate   | 4.75    | 0.75    | 0.74    | 0.00    | 3.46  | 3.49 | 62.6              |
+| Operation | emhash5 | emhash6 | emhash7 | emhash8 | emhash9 | emilib2 | phmap | absl | std::unordered_map |
+|-----------|---------|---------|---------|---------|---------|---------|-------|------|--------------------|
+| Insert    | 520     | 611     | 797     | 708     | 750     | 815     | 1079  | 979  | 2738               |
+| Find Hit  | 259     | 251     | 259     | 253     | 334     | 400     | 413   | 517  | 548                |
+| Find Miss | 211     | 196     | 218     | 201     | 274     | 263     | 218   | 277  | 673                |
+| Erase     | 326     | 449     | 433     | 607     | 771     | 461     | 788   | 960  | 3417               |
+| Iterate   | 59      | 29      | 27      | 8.1     | 6.2     | 22      | 40    | 42   | 508                |
 
-### High Load Factor (LF=0.999, `-DEMH_HIGH_LOAD=123456`)
+### High Load Factor (LF=0.999, 1M buckets, ms)
 
-| Implementation | Insert (ms) | Erase+Insert (ms) | LF |
-|----------------|-------------|-------------------|-----|
-| emhash7        | 44          | 118               | 99.9 |
-| emhash6        | 38          | 202               | 99.9 |
-| emhash5        | 42          | 90                | 99.9 |
-| emhash8        | 49          | 110               | 99.9 |
+| Implementation | Insert | Find Hit | Find Miss | Iterate | Erase+Insert |
+|----------------|--------|----------|-----------|---------|--------------|
+| emhash7        | 150    | 56       | 63        | 3.7     | 245          |
+| emhash6        | 152    | 58       | 53        | 5.4     | 235          |
+| emhash5        | 200    | 61       | 51        | 3.4     | 1163         |
+| emhash8        | 203    | 55       | 43        | 1.9     | 698          |
+
+> `max_load_factor(0.999f)` plus `reserve(1 << 20)` keeps the table at 99.9%
+> occupancy. Probe chains dominate at this density, so these numbers are several
+> times slower than the default 0.8 load factor — see
+> [performance.md](performance.md#excellent-performance-at-high-load-factors)
+> for the runnable snippet.
 
 ## How to Run Benchmarks Locally
 
 ```bash
-# Standard benchmarks
+# Quick comparison (emhash7 / emhash8 / std::unordered_map)
 cd bench
-make
-./ebench
+g++ -O3 -march=native -std=c++17 -I../include quick_bench.cpp -o quick_bench
+./quick_bench 10000000
 
-# High load factor
-cd tests/stress
-g++ -O3 -march=native -I../../include -std=c++17 -DEMH_HIGH_LOAD=123456 highload_test.cpp -o highload_test
-./highload_test
+# Full multi-implementation benchmark (Markdown table output)
+g++ -O3 -march=native -DNDEBUG -DABSL_HMAP=1 -std=c++17 \
+    -I../include -I../thirdparty comprehensive_bench.cpp -o comprehensive_bench
+./comprehensive_bench --n=1000000 --iter=3 --format=md
+
+# High load factor: build the snippet from docs/performance.md with
+# -I../include and the same optimization flags
 ```
 
 ## Recording New Results

@@ -27,8 +27,9 @@ HashMap(std::initializer_list<value_type> il); // Initializer list
 |--------|-------------|
 | `operator[key]` | Insert or access element |
 | `at(key)` | Access element, throws `std::out_of_range` if not found |
-| `find(key)` | Find element, returns iterator |
-| `try_get(key)` | Find element, returns pointer to value (`nullptr` on failure). Available in all versions (emhash5/6/7/8, emilib1/2/3/4) |
+| `find(key)` | Find element, returning `iterator` or `const_iterator`; `end()` when absent |
+| `find_with_hash(key, hash)` | Find using a value previously returned by `map.hash(key)`; skips hashing but still probes and compares keys (emhash5-9) |
+| `try_get(key)` | Find element, returns pointer to value (`nullptr` on failure). Pointer form is available in emhash5-9 and emilib1-4; emhash5-8 also provide the `bool try_get(key, out&)` form |
 | `contains(key)` | Check if key exists |
 | `count(key)` | Key occurrence count (0 or 1) |
 
@@ -36,14 +37,17 @@ HashMap(std::initializer_list<value_type> il); // Initializer list
 
 | Method | Description |
 |--------|-------------|
-| `emplace(key, val)` | In-place construct insert |
+| `emplace(args...)` | Construct and insert from `(key, value)`, a `value_type`, or `std::piecewise_construct` tuples; returns `pair<iterator, bool>` (emhash5-9, emilib1-3) |
 | `try_emplace(key, args...)` | In-place construct only if key is absent; accepts zero or multiple mapped-value ctor args, no value construction when the key exists (all map implementations; issue #104) |
-| `insert({key, val})` | Insert key-value pair |
+| `insert({key, val})` / `insert(value_type)` | All maps accept `value_type`; emhash5-9 and emilib1-3 also accept values convertible to `value_type`. Returns `pair<iterator, bool>` |
+| `insert(hint, value)` | Hint form; the hint does not change placement, and the return value is an `iterator` (emhash5-9, emilib1-3) |
+| `insert(first, last)` / `insert(initializer_list)` | Insert a range or initializer list |
 | `insert_unique(key, val)` | Direct insert (no existence check, best performance) |
 | `try_set(key, val)` | Set value if key exists, do nothing if it doesn't. Returns `bool`. (emhash5/8, emilib1/2/3) |
 | `set_get(key, val)` | Set new value, return old value (or default-constructed if key not found). Returns `ValueT`. (emhash5/8) |
 | `set_get(key, val, oldv)` | Set new value, write old value to `oldv`. Returns `true` if key existed. (emilib1/2/3) |
-| `erase(key)` / `erase(it)` | Delete element; single-element `erase(it)` returns the iterator to the next element |
+| `erase(key)` / `erase(it)` | Delete by key (returns `size_type`) or by iterator (returns the next `iterator`) |
+| `erase(first, last)` | Delete an iterator range and return the iterator following the last removed element (emhash5-9, emilib1-3) |
 | `_erase(it)` | Delete element by iterator, return void (all maps and sets; faster than `erase()`) |
 | `insert_or_assign(key, val)` | Insert or update value (all map implementations) |
 | `erase_if(pred)` | Erase elements matching predicate (all implementations) |
@@ -77,8 +81,28 @@ further guarantees identical hashing for `{string, string_view, char*, char[N]}`
 
 | Method | Description |
 |--------|-------------|
-| `hash(key)` | Public per-key hash (emhash8 only; the `EMH_HASH_LOOKUP` feature marker documents the precomputed-hash lookup overloads — `find/contains/count/at/erase` taking `hash(key)`, plus the 3-arg `try_get(key, out, hash(key))` — which are always available in emhash8) |
+| `hash(key)` | Hash a key exactly as the map's normal lookup path does (emhash5-9). Use with `find_with_hash`; do not substitute the raw hasher result unless the implementation documents them as identical. emhash8 additionally provides precomputed-hash `contains/count/at/erase` and 3-arg `try_get` overloads; its `EMH_HASH_LOOKUP` marker remains defined |
 | `swap(a, b)` | ADL free-function swap (`swap(a.map, b.map)`) for emhash8::HashMap; all other containers provide the member `swap()` only |
+
+## Standard-only mode
+
+Define `EMH_NO_NONSTD_API` before including any map header to compile
+emhash5-9 and emilib1-3 against the `std::unordered_map` surface only:
+
+- hidden: `try_get`, `set_get`, `try_set`, `insert_unique`, `insert_unique2`
+  (emilib2/3), `emplace_unique` (emhash5-8), and the legacy precomputed-hash
+  overloads — `find(key, hash)` (emhash5-8), `find(hash, key)` (emhash9), plus
+  the hash-taking `at`/`contains`/`count` and the three-argument `try_get` on
+  emhash5/8.
+- kept: `hash(key)` and `find_with_hash(key, hash)` on emhash5-9, so their
+  precomputed-hash lookups keep working.
+
+On both families the standard `insert` forms (value, convertible pair, hint),
+`emplace` (`(key, value)`, `value_type`, piecewise), `erase(first, last)`,
+`count`/`erase(key)` returning `size_type`, and `at`/`operator[]` returning
+mapped references are available. `merge`, copy construction/assignment and
+the other standard operations use an internal insert path and stay available
+in this mode.
 
 ## Iterators
 
