@@ -36,12 +36,14 @@ jobs:
       - name: Check formatting
         run: |
           # Check our own headers and tests
-          # Exclude third-party sse2neon.h, doctest.h and build directories
+          # Exclude third-party sse2neon.h, doctest.h and generated build trees
+          # (CMakeCodeGen/CompilerId probes land in tests/CMakeFiles locally)
           find include tests \
             -type f \( -name '*.hpp' -o -name '*.h' -o -name '*.cpp' \) \
             -not -name 'sse2neon.h' \
             -not -name 'doctest.h' \
             -not -path '*/build*' \
+            -not -path '*/CMakeFiles/*' \
             -print0 | xargs -0 clang-format-20 --dry-run --Werror
 
       - name: Show diff (if any)
@@ -52,4 +54,5 @@ jobs:
             -not -name 'sse2neon.h' \
             -not -name 'doctest.h' \
             -not -path '*/build*' \
+            -not -path '*/CMakeFiles/*' \
             -print0 | xargs -0 clang-format-20 --dry-run
