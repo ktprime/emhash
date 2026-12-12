@@ -253,19 +253,19 @@ inline uint32_t match_fingerprint(const uint8_t* bytes, uint32_t word) noexcept 
 /// EMH9_PREFETCH_GROUP == 2: second prefetch at +87 (udm 风格，覆盖 group_block 最后一个缓存行).
 inline void prefetch_group(const void* block) noexcept {
 #if EMH9_PREFETCH_GROUP
-#  if defined(__GNUC__) || defined(__clang__)
+#if defined(__GNUC__) || defined(__clang__)
     __builtin_prefetch(static_cast<const char*>(block) + 64);
-#    if EMH9_PREFETCH_GROUP >= 2
+#if EMH9_PREFETCH_GROUP >= 2
     __builtin_prefetch(static_cast<const char*>(block) + 87);
-#    endif
-#  elif defined(_MSC_VER) && (defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2))
+#endif
+#elif defined(_MSC_VER) && (defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2))
     _mm_prefetch(reinterpret_cast<const char*>(block) + 64, _MM_HINT_T0);
-#    if EMH9_PREFETCH_GROUP >= 2
+#if EMH9_PREFETCH_GROUP >= 2
     _mm_prefetch(reinterpret_cast<const char*>(block) + 87, _MM_HINT_T0);
-#    endif
-#  else
+#endif
+#else
     (void)block;
-#  endif
+#endif
 #else
     (void)block;
 #endif
@@ -327,17 +327,12 @@ inline uint64_t hash_int(uint64_t x) noexcept {
 
 // Detail-level default hasher specialization for machine integers / pointers:
 // use hash_int above and declare is_avalanching so hash_key2 skips mix64.
-template <typename T>
-struct hash {
-    auto operator()(T const& x) const noexcept -> std::size_t {
-        return static_cast<std::size_t>(::std::hash<T>{}(x));
-    }
+template <typename T> struct hash {
+    auto operator()(T const& x) const noexcept -> std::size_t { return static_cast<std::size_t>(::std::hash<T>{}(x)); }
 };
 template <> struct hash<std::uint64_t> {
     using is_avalanching = void;
-    auto operator()(std::uint64_t x) const noexcept -> std::size_t {
-        return static_cast<std::size_t>(hash_int(x));
-    }
+    auto operator()(std::uint64_t x) const noexcept -> std::size_t { return static_cast<std::size_t>(hash_int(x)); }
 };
 template <> struct hash<std::int64_t> {
     using is_avalanching = void;
