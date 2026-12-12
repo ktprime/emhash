@@ -195,7 +195,7 @@ class HashMap {
 public:
     using htype = HashMap<KeyT, ValueT, HashT, EqT, AllocT, Policy>;
     using value_type = std::pair<KeyT, ValueT>;
-    using key_type = const KeyT;
+    using key_type = KeyT;
     using mapped_type = ValueT;
 
 #if defined(EMH_SMALL_TYPE)
@@ -348,7 +348,7 @@ public:
         } else {
             init(rhs._num_filled != 0 ? rhs._num_filled + RESERVE_SLOTS : 0, rhs.max_load_factor());
             for (auto it = rhs.begin(); it != rhs.end(); ++it)
-                (void)insert_unique(it->first, it->second);
+                (void)insert_unique_impl(it->first, it->second);
         }
     }
 
@@ -387,7 +387,7 @@ public:
         } else {
             init(rhs._num_filled != 0 ? rhs._num_filled + RESERVE_SLOTS : 0, rhs.max_load_factor());
             for (auto it = rhs.begin(); it != rhs.end(); ++it)
-                (void)insert_unique(it->first, it->second);
+                (void)insert_unique_impl(it->first, it->second);
         }
     }
 
@@ -416,7 +416,7 @@ public:
             _pairs_capacity = 0;
             rehash(rhs._num_filled + RESERVE_SLOTS);
             for (auto it = rhs.begin(); it != rhs.end(); ++it)
-                (void)insert_unique(it->first, it->second);
+                (void)insert_unique_impl(it->first, it->second);
             return *this;
         }
 
@@ -744,6 +744,7 @@ public:
     /// same hash pipeline). A stale, foreign, or key-mismatched value silently
     /// breaks lookups -- it is a performance interface, not a safety one.
     ///@{
+#ifndef EMH_NO_NONSTD_API
     template <typename K = KeyT> iterator find(const K& key, uint64_t key_hash) noexcept {
         return {this, find_filled_slot(key, key_hash)};
     }
@@ -751,7 +752,18 @@ public:
     template <typename K = KeyT> const_iterator find(const K& key, uint64_t key_hash) const noexcept {
         return {this, find_filled_slot(key, key_hash)};
     }
+#endif
 
+    /// Portable precomputed-hash lookup. `key_hash` must come from hash(key).
+    template <typename K = KeyT> iterator find_with_hash(const K& key, uint64_t key_hash) noexcept {
+        return {this, find_filled_slot(key, key_hash)};
+    }
+
+    template <typename K = KeyT> const_iterator find_with_hash(const K& key, uint64_t key_hash) const noexcept {
+        return {this, find_filled_slot(key, key_hash)};
+    }
+
+#ifndef EMH_NO_NONSTD_API
     // it key is not found, throws std::out_of_range
     template <typename K = KeyT> ValueT& at(const K& key, uint64_t key_hash) {
         const auto slot = find_filled_slot(key, key_hash);
@@ -783,6 +795,7 @@ public:
         }
         return found;
     }
+#endif
     ///@}
     // Note: the pointer-returning try_get(key, key_hash) overload was removed:
     // for integral value types it made try_get(key, val) an ambiguous call
@@ -833,7 +846,7 @@ public:
         for (auto rit = rhs.begin(); rit != rhs.end();) {
             auto fit = find(rit->first);
             if (fit == end()) {
-                (void)insert_unique(rit->first, std::move(rit->second));
+                (void)insert_unique_impl(rit->first, std::move(rit->second));
                 rit = rhs.erase(rit);
             } else {
                 ++rit;
@@ -852,6 +865,7 @@ private:
                                            int>;
 
 public:
+#ifndef EMH_NO_NONSTD_API
     /// Returns the matching ValueT or nullptr if k isn't found.
     /// Heterogeneous form: enabled when the hasher and equality are transparent
     /// (e.g. emhash8::string_hash + std::equal_to<>); looks up a std::string
@@ -926,6 +940,7 @@ public:
         _pairs[slot].second = std::move(val);
         return true;
     }
+#endif
 
     // -----------------------------------------------------
     std::pair<iterator, bool> do_insert(const value_type& value) {
@@ -1005,6 +1020,29 @@ public:
         return do_insert(std::move(p));
     }
 
+    template <typename P, typename = std::enable_if_t<std::is_constructible<value_type, P&&>::value &&
+                                                      !std::is_same<std::decay_t<P>, value_type>::value>>
+    std::pair<iterator, bool> insert(P&& p) {
+        check_expand_need();
+        return do_insert(value_type(std::forward<P>(p)));
+    }
+
+    iterator insert(const_iterator hint, const value_type& p) {
+        (void)hint;
+        return insert(p).first;
+    }
+
+    iterator insert(const_iterator hint, value_type&& p) {
+        (void)hint;
+        return insert(std::move(p)).first;
+    }
+
+    template <typename P, typename = std::enable_if_t<std::is_constructible<value_type, P&&>::value>>
+    iterator insert(const_iterator hint, P&& p) {
+        (void)hint;
+        return insert(std::forward<P>(p)).first;
+    }
+
     template <typename Iter> void insert(Iter first, Iter last) {
         reserve(static_cast<uint64_t>(std::distance(first, last)) + static_cast<uint64_t>(_num_filled), false);
         for (; first != last; ++first)
@@ -1026,7 +1064,8 @@ public:
     ///      corrupts the map's invariants (size, find, erase all break).
     /// @note 20-40% faster than insert() when uniqueness is guaranteed by the caller.
     /// @warning Inserting a duplicate key causes undefined behavior — no runtime check.
-    template <typename K, typename V> size_type insert_unique(K&& key, V&& val) {
+private:
+    template <typename K, typename V> size_type insert_unique_impl(K&& key, V&& val) {
         check_expand_need();
         const auto key_hash = hash_key(key);
         auto bucket = find_unique_bucket(key_hash);
@@ -1034,22 +1073,39 @@ public:
         return bucket;
     }
 
-    size_type insert_unique(value_type&& value) {
-        return insert_unique(std::move(value.first), std::move(value.second));
+    size_type insert_unique_impl(value_type&& value) {
+        return insert_unique_impl(std::move(value.first), std::move(value.second));
     }
 
-    size_type insert_unique(const value_type& value) { return insert_unique(value.first, value.second); }
+    size_type insert_unique_impl(const value_type& value) { return insert_unique_impl(value.first, value.second); }
+
+public:
+#ifndef EMH_NO_NONSTD_API
+    template <typename K, typename V> size_type insert_unique(K&& key, V&& val) {
+        return insert_unique_impl(std::forward<K>(key), std::forward<V>(val));
+    }
+
+    size_type insert_unique(value_type&& value) { return insert_unique_impl(std::move(value)); }
+
+    size_type insert_unique(const value_type& value) { return insert_unique_impl(value); }
+#endif
 
     template <class... Args> EMH_INLINE std::pair<iterator, bool> emplace(Args&&... args) {
-        check_expand_need();
-        return do_insert(std::forward<Args>(args)...);
+        if constexpr (sizeof...(Args) == 2) {
+            check_expand_need();
+            return do_insert(std::forward<Args>(args)...);
+        } else if constexpr (sizeof...(Args) == 1) {
+            return insert(std::forward<Args>(args)...);
+        } else {
+            check_expand_need();
+            return do_insert(value_type(std::forward<Args>(args)...));
+        }
     }
 
     // no any optimize for position
     template <class... Args> iterator emplace_hint(const_iterator hint, Args&&... args) {
         (void)hint;
-        check_expand_need();
-        return do_insert(std::forward<Args>(args)...).first;
+        return emplace(std::forward<Args>(args)...).first;
     }
 
     template <class... Args> std::pair<iterator, bool> try_emplace(const KeyT& k, Args&&... args) {
@@ -1068,9 +1124,11 @@ public:
             return do_try_emplace(std::move(k), std::forward<Args>(args)...);
     }
 
+#ifndef EMH_NO_NONSTD_API
     template <class... Args> size_type emplace_unique(Args&&... args) {
-        return insert_unique(std::forward<Args>(args)...);
+        return insert_unique_impl(std::forward<Args>(args)...);
     }
+#endif
 
     std::pair<iterator, bool> insert_or_assign(const KeyT& key, ValueT&& val) {
         return do_assign(key, std::forward<ValueT>(val));
@@ -1080,6 +1138,7 @@ public:
         return do_assign(std::move(key), std::forward<ValueT>(val));
     }
 
+#ifndef EMH_NO_NONSTD_API
     /// Return the old value or ValueT() if it didn't exist.
     [[nodiscard]] ValueT set_get(const KeyT& key, const ValueT& val) {
         check_expand_need();
@@ -1095,6 +1154,7 @@ public:
             return old_value;
         }
     }
+#endif
 
     /// Like std::map<KeyT, ValueT>::operator[].
     EMH_INLINE ValueT& operator[](const KeyT& key) {
@@ -1194,6 +1254,7 @@ public:
 
     // only last >= first
     iterator erase(const_iterator first, const_iterator last) {
+        const auto first_slot = static_cast<size_type>(first.kv_ - _pairs);
         auto esize = static_cast<long>(last.kv_ - first.kv_);
         auto tsize = static_cast<long>((_pairs + _num_filled) - last.kv_); // last to tail size
         auto next = first;
@@ -1204,11 +1265,14 @@ public:
         }
 
         // fast erase from last
-        next = this->last();
+        if (esize > 0)
+            next = this->last();
         while (esize-- > 0)
             next = --erase(next);
 
-        return {this, size_type(next.kv_ - _pairs)};
+        // The element that followed the erased range now lives at first_slot
+        // (or the range reached the tail, making it end()).
+        return {this, (std::min)(first_slot, static_cast<size_type>(_num_filled))};
     }
 
     template <typename Pred> size_type erase_if(Pred pred) {

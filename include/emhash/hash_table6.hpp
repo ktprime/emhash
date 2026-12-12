@@ -273,8 +273,9 @@ public:
                   "PairT alignment exceeds EMH_MALIGN; increase EMH_MALIGN or use a type with smaller alignment");
 
     using key_type = KeyT;
-    using val_type = ValueT;
     using mapped_type = ValueT;
+    using size_type = ::emhash6::size_type;
+    using val_type = ValueT;
     using hasher = HashT;
     using key_equal = EqT;
     using PairAlloc = typename std::allocator_traits<AllocT>::template rebind_alloc<PairT>;
@@ -503,7 +504,7 @@ public:
         } else {
             init(rhs._num_filled + 2, rhs.max_load_factor());
             for (auto it = rhs.begin(); it != rhs.end(); ++it)
-                static_cast<void>(insert_unique(it->first, it->second));
+                static_cast<void>(do_insert_unique(it->first, it->second));
         }
     }
 
@@ -548,7 +549,7 @@ public:
             _mask = 0;
             rehash(rhs._num_filled + 2);
             for (auto it = rhs.begin(); it != rhs.end(); ++it)
-                static_cast<void>(insert_unique(it->first, it->second));
+                static_cast<void>(do_insert_unique(it->first, it->second));
             return *this;
         }
 
@@ -846,6 +847,7 @@ public:
 #endif
 
     // ------------------------------------------------------------
+#ifndef EMH_NO_NONSTD_API
     template <typename Key = KeyT> inline iterator find(const Key& key, size_t key_hash) noexcept {
         return {this, find_filled_hash(key, key_hash)};
     }
@@ -853,6 +855,7 @@ public:
     template <typename Key = KeyT> inline const_iterator find(const Key& key, size_t key_hash) const noexcept {
         return {this, find_filled_hash(key, key_hash)};
     }
+#endif
 
     template <typename Key = KeyT> inline iterator find(const Key& key) noexcept {
         return {this, find_filled_bucket(key)};
@@ -860,6 +863,18 @@ public:
 
     template <typename Key = KeyT> inline const_iterator find(const Key& key) const noexcept {
         return {this, find_filled_bucket(key)};
+    }
+
+    /// Hash a key exactly as this map's normal lookup path does.
+    template <typename Key = KeyT> [[nodiscard]] size_type hash(const Key& key) const { return hash_key(key); }
+
+    /// Portable precomputed-hash lookup. `key_hash` must come from hash(key).
+    template <typename Key = KeyT> iterator find_with_hash(const Key& key, size_t key_hash) noexcept {
+        return {this, find_filled_hash(key, key_hash)};
+    }
+
+    template <typename Key = KeyT> const_iterator find_with_hash(const Key& key, size_t key_hash) const noexcept {
+        return {this, find_filled_hash(key, key_hash)};
     }
 
     template <typename Key = KeyT> inline ValueT& at(const KeyT& key) {
@@ -912,7 +927,7 @@ public:
         for (auto rit = rhs.begin(); rit != rhs.end();) {
             auto fit = find(rit->first);
             if (fit == end()) {
-                (void)insert_unique(rit->first, std::move(rit->second));
+                (void)do_insert_unique(rit->first, std::move(rit->second));
                 rit = rhs.erase(rit);
             } else {
                 ++rit;
@@ -920,6 +935,7 @@ public:
         }
     }
 
+#ifndef EMH_NO_NONSTD_API
     [[nodiscard]] bool try_get(const KeyT& key, ValueT& val) const noexcept {
         const auto bucket = find_filled_bucket(key);
         const auto found = bucket <= _mask;
@@ -940,6 +956,7 @@ public:
         const auto bucket = find_filled_bucket(key);
         return bucket <= _mask ? &EMH_VAL(_pairs, bucket) : nullptr;
     }
+#endif
 
     // -----------------------------------------------------
     /// Returns a pair consisting of an iterator to the inserted element
@@ -1012,6 +1029,29 @@ public:
         return do_insert(std::move(value));
     }
 
+    template <typename P, typename = std::enable_if_t<std::is_constructible<value_type, P&&>::value &&
+                                                      !std::is_same<std::decay_t<P>, value_type>::value>>
+    std::pair<iterator, bool> insert(P&& value) {
+        check_expand_need();
+        return do_insert(value_type(std::forward<P>(value)));
+    }
+
+    iterator insert(const_iterator hint, const value_type& value) {
+        (void)hint;
+        return insert(value).first;
+    }
+
+    iterator insert(const_iterator hint, value_type&& value) {
+        (void)hint;
+        return insert(std::move(value)).first;
+    }
+
+    template <typename P, typename = std::enable_if_t<std::is_constructible<value_type, P&&>::value>>
+    iterator insert(const_iterator hint, P&& value) {
+        (void)hint;
+        return insert(std::forward<P>(value)).first;
+    }
+
     void insert(std::initializer_list<value_type> ilist) {
         reserve(ilist.size() + _num_filled);
         for (auto it = ilist.begin(); it != ilist.end(); ++it)
@@ -1024,6 +1064,7 @@ public:
             do_insert(it->first, it->second);
     }
 
+#ifndef EMH_NO_NONSTD_API
     template <typename K, typename V> inline size_type insert_unique(K&& key, V&& val) {
         return do_insert_unique(std::forward<K>(key), std::forward<V>(val));
     }
@@ -1033,6 +1074,7 @@ public:
     }
 
     inline size_type insert_unique(const value_type& value) { return do_insert_unique(value.first, value.second); }
+#endif
 
     template <typename K, typename V> inline size_type do_insert_unique(K&& key, V&& val) {
         check_expand_need();
@@ -1049,14 +1091,20 @@ public:
     }
 
     template <typename... Args> [[nodiscard]] inline std::pair<iterator, bool> emplace(Args&&... args) {
-        check_expand_need();
-        return do_insert(std::forward<Args>(args)...);
+        if constexpr (sizeof...(Args) == 2) {
+            check_expand_need();
+            return do_insert(std::forward<Args>(args)...);
+        } else if constexpr (sizeof...(Args) == 1) {
+            return insert(std::forward<Args>(args)...);
+        } else {
+            check_expand_need();
+            return do_insert(value_type(std::forward<Args>(args)...));
+        }
     }
 
     template <class... Args> [[nodiscard]] iterator emplace_hint(const_iterator hint, Args&&... args) {
         static_cast<void>(hint);
-        check_expand_need();
-        return do_insert(std::forward<Args>(args)...).first;
+        return emplace(std::forward<Args>(args)...).first;
     }
 
     template <class... Args> std::pair<iterator, bool> try_emplace(const KeyT& key, Args&&... args) {
@@ -1075,9 +1123,11 @@ public:
             return do_try_emplace(std::forward<KeyT>(key), std::forward<Args>(args)...);
     }
 
+#ifndef EMH_NO_NONSTD_API
     template <class... Args> [[nodiscard]] inline size_type emplace_unique(Args&&... args) {
-        return insert_unique(std::forward<Args>(args)...);
+        return do_insert_unique(std::forward<Args>(args)...);
     }
+#endif
 
     ValueT& operator[](const KeyT& key) {
         check_expand_need();
@@ -1143,6 +1193,14 @@ public:
             it.clear(bucket);
             return it;
         }
+    }
+
+    iterator erase(const_iterator first, const_iterator last) {
+        auto remaining = std::distance(first, last);
+        iterator next(first);
+        while (remaining-- > 0)
+            next = erase(next);
+        return next;
     }
 
     /// Erase an element typedef an iterator without return next iterator

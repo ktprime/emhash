@@ -133,6 +133,7 @@ public:
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic pop
 #endif
+    using size_type = size_t;
     using value_type = PairT;
     using reference = PairT&;
     using const_reference = const PairT&;
@@ -503,6 +504,7 @@ public:
         return _pairs[bucket].second;
     }
 
+#ifndef EMH_NO_NONSTD_API
     /// Returns the matching ValueT* or nullptr if k isn't found.
     template <typename K = KeyT> ValueT* try_get(const K& key) noexcept {
         auto bucket = find_filled_bucket(key);
@@ -534,6 +536,7 @@ public:
         _pairs[bucket_to_slot(bucket)].second = std::move(val);
         return true;
     }
+#endif
 
     template <typename Con> bool operator==(const Con& rhs) const noexcept {
         if (size() != rhs.size())
@@ -560,7 +563,7 @@ public:
         for (auto rit = rhs.begin(); rit != rhs.end();) {
             auto fit = find(rit->first);
             if (fit == end()) {
-                insert_unique(rit->first, std::move(rit->second));
+                insert_unique_impl(rit->first, std::move(rit->second));
                 rhs.erase(rit++);
             } else {
                 ++rit;
@@ -607,8 +610,14 @@ public:
         return {{this, bucket, false}, bempty};
     }
 
-    template <class... Args> EMILIB1_INSERT_INLINE std::pair<iterator, bool> emplace(Args&&... args) noexcept {
-        return do_insert(std::forward<Args>(args)...);
+    template <class... Args> EMILIB1_INSERT_INLINE std::pair<iterator, bool> emplace(Args&&... args) {
+        if constexpr (sizeof...(Args) == 2) {
+            return do_insert(std::forward<Args>(args)...);
+        } else if constexpr (sizeof...(Args) == 1) {
+            return insert(std::forward<Args>(args)...);
+        } else {
+            return do_insert(value_type(std::forward<Args>(args)...));
+        }
     }
 
     // hint is ignored (the underlying open-addressing layout cannot use it); kept for API parity
@@ -624,13 +633,27 @@ public:
         return do_insert(value);
     }
 
-#if 0
-    iterator insert(iterator hint, const value_type& value) noexcept
-    {
+    template <typename P, typename = std::enable_if_t<std::is_constructible<value_type, P&&>::value &&
+                                                      !std::is_same<std::decay_t<P>, value_type>::value>>
+    std::pair<iterator, bool> insert(P&& value) {
+        return do_insert(value_type(std::forward<P>(value)));
+    }
+
+    iterator insert(const_iterator hint, const value_type& value) noexcept {
         (void)hint;
         return do_insert(value).first;
     }
-#endif
+
+    iterator insert(const_iterator hint, value_type&& value) noexcept {
+        (void)hint;
+        return do_insert(std::move(value)).first;
+    }
+
+    template <typename P, typename = std::enable_if_t<std::is_constructible<value_type, P&&>::value>>
+    iterator insert(const_iterator hint, P&& value) {
+        (void)hint;
+        return insert(std::forward<P>(value)).first;
+    }
 
     // SFINAE-constrained to real iterators: a bare insert(3, 4) must be a
     // compile error instead of dereferencing ints as range iterators
@@ -654,7 +677,8 @@ public:
             (void)do_insert(*it);
     }
 
-    template <typename K, typename V> size_t insert_unique(K&& key, V&& val) noexcept {
+private:
+    template <typename K, typename V> size_t insert_unique_impl(K&& key, V&& val) noexcept {
         check_expand_need();
 
         size_t main_bucket;
@@ -667,7 +691,18 @@ public:
         return bucket;
     }
 
-    size_t insert_unique(const value_type& value) noexcept { return insert_unique(value.first, value.second); }
+    size_t insert_unique_impl(const value_type& value) noexcept {
+        return insert_unique_impl(value.first, value.second);
+    }
+
+public:
+#ifndef EMH_NO_NONSTD_API
+    template <typename K, typename V> size_t insert_unique(K&& key, V&& val) noexcept {
+        return insert_unique_impl(std::forward<K>(key), std::forward<V>(val));
+    }
+
+    size_t insert_unique(const value_type& value) noexcept { return insert_unique_impl(value); }
+#endif
 
     template <class M> std::pair<iterator, bool> insert_or_assign(const KeyT& key, M&& val) {
         return do_assign(key, std::forward<M>(val));
@@ -691,6 +726,7 @@ public:
         return {{this, bucket, false}, bempty};
     }
 
+#ifndef EMH_NO_NONSTD_API
     bool set_get(const KeyT& key, const ValueT& val, ValueT& oldv) {
         bool bempty = true;
         const auto bucket = find_or_allocate(key, bempty);
@@ -704,6 +740,7 @@ public:
         }
         return bempty;
     }
+#endif
 
     EMH_INLINE ValueT& operator[](const KeyT& key) noexcept {
         bool bempty = true;

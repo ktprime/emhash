@@ -128,6 +128,13 @@
 #define EMH9_HOME_RELOCATE 1
 #endif
 
+// When there are fewer than one live value per this many groups, clear() can
+// walk each value's probe path and clear only occupied slots instead of
+// writing the whole index.  A failed walk falls back to a full memset.
+#ifndef EMH9_CLEAR_GROUPS_PER_ENTRY
+#define EMH9_CLEAR_GROUPS_PER_ENTRY 8
+#endif
+
 // The probe loop must be inlined into find()/insert(): at -O2 a large TU
 // otherwise emits an out-of-line call, which keeps the group index in memory
 // and lengthens the dependent load chain measured by the lookup.
@@ -242,15 +249,23 @@ inline uint32_t match_fingerprint(const uint8_t* bytes, uint32_t word) noexcept 
 
 /// Pull the second half of a group (from byte 64, i.e. index[10..15]) into L1
 /// while the fingerprints are being compared.
+/// EMH9_PREFETCH_GROUP == 1 (default): single prefetch at +64.
+/// EMH9_PREFETCH_GROUP == 2: second prefetch at +87 (udm 风格，覆盖 group_block 最后一个缓存行).
 inline void prefetch_group(const void* block) noexcept {
 #if EMH9_PREFETCH_GROUP
-#if defined(__GNUC__) || defined(__clang__)
+#  if defined(__GNUC__) || defined(__clang__)
     __builtin_prefetch(static_cast<const char*>(block) + 64);
-#elif defined(_MSC_VER) && (defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2))
+#    if EMH9_PREFETCH_GROUP >= 2
+    __builtin_prefetch(static_cast<const char*>(block) + 87);
+#    endif
+#  elif defined(_MSC_VER) && (defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2))
     _mm_prefetch(reinterpret_cast<const char*>(block) + 64, _MM_HINT_T0);
-#else
+#    if EMH9_PREFETCH_GROUP >= 2
+    _mm_prefetch(reinterpret_cast<const char*>(block) + 87, _MM_HINT_T0);
+#    endif
+#  else
     (void)block;
-#endif
+#  endif
 #else
     (void)block;
 #endif
@@ -289,6 +304,48 @@ struct erase_stats {
 };
 #endif
 
+// Integer finalizer compatible with ankerl::unordered_dense::detail::hash_int
+// (mix(x, 0x9E3779B97F4A7C15), one MUL + XOR).  Paired with `is_avalanching`,
+// h9's hash_key2 uses its output directly without the two-stage mix64 chain,
+// matching udm's 4-cycle finalizer instead of paying ~12 cycles on every find.
+inline uint64_t hash_int(uint64_t x) noexcept {
+#if defined(__SIZEOF_INT128__)
+    __uint128_t r = x;
+    r *= 0x9E3779B97F4A7C15ULL;
+    auto lo = static_cast<uint64_t>(r);
+    auto hi = static_cast<uint64_t>(r >> 64U);
+    return lo ^ hi;
+#else
+    uint64_t hi = x >> 32U, lo = x & 0xFFFFFFFFULL;
+    hi *= 0x9E3779B97F4A7C15ULL;
+    lo *= 0x9E3779B97F4A7C15ULL;
+    lo += hi << 32U;
+    hi += lo >> 32U;
+    return hi ^ lo;
+#endif
+}
+
+// Detail-level default hasher specialization for machine integers / pointers:
+// use hash_int above and declare is_avalanching so hash_key2 skips mix64.
+template <typename T>
+struct hash {
+    auto operator()(T const& x) const noexcept -> std::size_t {
+        return static_cast<std::size_t>(::std::hash<T>{}(x));
+    }
+};
+template <> struct hash<std::uint64_t> {
+    using is_avalanching = void;
+    auto operator()(std::uint64_t x) const noexcept -> std::size_t {
+        return static_cast<std::size_t>(hash_int(x));
+    }
+};
+template <> struct hash<std::int64_t> {
+    using is_avalanching = void;
+    auto operator()(std::int64_t x) const noexcept -> std::size_t {
+        return static_cast<std::size_t>(hash_int(static_cast<std::uint64_t>(x)));
+    }
+};
+
 } // namespace detail
 
 /// A transparent, avalanching hasher for string-family keys, mirroring
@@ -310,7 +367,7 @@ struct string_hash {
     std::size_t operator()(const std::string& s) const noexcept { return emh_wyhash(s.data(), s.size(), 0); }
 };
 
-template <typename KeyT, typename ValueT, typename HashT = std::hash<KeyT>, typename EqT = std::equal_to<KeyT>,
+template <typename KeyT, typename ValueT, typename HashT = detail::hash<KeyT>, typename EqT = std::equal_to<KeyT>,
           typename AllocT = std::allocator<std::pair<KeyT, ValueT>>>
 class HashMap {
     static_assert(std::is_copy_constructible<KeyT>::value || std::is_move_constructible<KeyT>::value,
@@ -683,6 +740,7 @@ public:
         return idx == INVALID ? end() : const_iterator(_pairs + idx, g, i);
     }
 
+#ifndef EMH_NO_NONSTD_API
     /// Lookup with a hash already computed by hash(key).
     [[nodiscard]] EMH9_FORCEINLINE iterator find(uint64_t prehash, const key_type& key) {
         uint32_t g, i;
@@ -693,6 +751,21 @@ public:
     [[nodiscard]] EMH9_FORCEINLINE const_iterator find(uint64_t prehash, const key_type& key) const {
         uint32_t g, i;
         const size_type idx = index_of(prehash, key, g, i);
+        return idx == INVALID ? end() : const_iterator(_pairs + idx, g, i);
+    }
+#endif
+
+    /// Portable precomputed-hash lookup. `key_hash` must come from hash(key).
+    template <typename K> [[nodiscard]] EMH9_FORCEINLINE iterator find_with_hash(const K& key, uint64_t key_hash) {
+        uint32_t g, i;
+        const size_type idx = index_of(key_hash, key, g, i);
+        return idx == INVALID ? end() : iterator(_pairs + idx, g, i);
+    }
+
+    template <typename K>
+    [[nodiscard]] EMH9_FORCEINLINE const_iterator find_with_hash(const K& key, uint64_t key_hash) const {
+        uint32_t g, i;
+        const size_type idx = index_of(key_hash, key, g, i);
         return idx == INVALID ? end() : const_iterator(_pairs + idx, g, i);
     }
 
@@ -726,6 +799,7 @@ public:
         return it == end() ? std::make_pair(it, it) : std::make_pair(it, it + 1);
     }
 
+#ifndef EMH_NO_NONSTD_API
     [[nodiscard]] mapped_type* try_get(const key_type& key) {
         auto it = find(key);
         return it == end() ? nullptr : &it->second;
@@ -735,6 +809,7 @@ public:
         auto it = find(key);
         return it == end() ? nullptr : &it->second;
     }
+#endif
 
     mapped_type& at(const key_type& key) {
         auto it = find(key);
@@ -777,10 +852,36 @@ public:
     // modifiers
     // ------------------------------------------------------------------
     void clear() noexcept {
-        for (size_type i = 0; i < _num_filled; ++i)
-            _pairs[i].~value_type();
+        const size_type n = _num_filled;
+        bool reset_after_destroy = true;
+        bool reset_before_destroy = false;
+
+        // Sparse clear is worthwhile only when values are much rarer than
+        // groups.  The walk hashes live keys, so it must finish before their
+        // destructors run.  On failure the index may be partial; zero it
+        // before destructing values rather than exposing that intermediate
+        // state to a destructor that re-enters the map.
+        if constexpr (noexcept(std::declval<const HashT&>()(std::declval<const key_type&>()))) {
+            if (n != 0 && _blocks && EMH9_CLEAR_GROUPS_PER_ENTRY > 0 &&
+                static_cast<uint64_t>(n) * EMH9_CLEAR_GROUPS_PER_ENTRY < _num_groups) {
+                if (clear_slots_for_clear(n))
+                    reset_after_destroy = false;
+                else
+                    reset_before_destroy = true;
+            }
+        }
+
+        if (reset_before_destroy && _blocks)
+            std::memset(_blocks, 0, sizeof(group_block) * _num_groups);
+
+        value_type* const pairs = _pairs;
+        for (size_type i = 0; i < n; ++i)
+            pairs[i].~value_type();
         _num_filled = 0;
-        if (_blocks)
+
+        // Preserve the original reset order on the ordinary path: values are
+        // destroyed first, then the complete index is zeroed.
+        if (reset_after_destroy && !reset_before_destroy && _blocks)
             std::memset(_blocks, 0, sizeof(group_block) * _num_groups);
     }
 
@@ -791,6 +892,22 @@ public:
     template <typename P, typename = std::enable_if_t<std::is_constructible_v<value_type, P&&>>>
     std::pair<iterator, bool> insert(P&& value) {
         return insert_value(value_type(std::forward<P>(value)));
+    }
+
+    iterator insert(const_iterator hint, const value_type& value) {
+        (void)hint;
+        return insert(value).first;
+    }
+
+    iterator insert(const_iterator hint, value_type&& value) {
+        (void)hint;
+        return insert(std::move(value)).first;
+    }
+
+    template <typename P, typename = std::enable_if_t<std::is_constructible_v<value_type, P&&>>>
+    iterator insert(const_iterator hint, P&& value) {
+        (void)hint;
+        return insert(std::forward<P>(value)).first;
     }
 
     template <typename It> void insert(It first, It last) {
@@ -840,6 +957,27 @@ public:
         if (!r.second)
             r.first->second = std::forward<M>(obj);
         return r;
+    }
+
+    iterator erase(const_iterator first, const_iterator last) {
+        const auto idx_first = first - cbegin();
+        const auto idx_last = last - cbegin();
+        const auto count = last - first;
+        const auto last_to_end = cend() - last;
+        const auto mid = idx_first + (std::min)(count, last_to_end);
+
+        auto idx = idx_first;
+        while (idx != mid) {
+            erase(begin() + idx);
+            ++idx;
+        }
+
+        idx = idx_last;
+        while (idx != mid) {
+            --idx;
+            erase(begin() + idx);
+        }
+        return begin() + idx_first;
     }
 
     EMH9_FORCEINLINE iterator erase(const_iterator it) {
@@ -918,21 +1056,33 @@ public:
         return old_size - _num_filled;
     }
 
+private:
     /// Insert without checking whether the key is already present.
     /// @return the index of the new element in the value vector.
     /// @pre The key must NOT already exist; a duplicate corrupts the index.
-    template <typename K, typename V> size_type insert_unique(K&& key, V&& val) {
+    template <typename K, typename V> size_type insert_unique_impl(K&& key, V&& val) {
         const uint64_t h = hash_key(key);
         return insert_new(h, [&](value_type* p) {
             ::new (static_cast<void*>(p)) value_type(std::forward<K>(key), std::forward<V>(val));
         });
     }
 
-    size_type insert_unique(value_type&& value) {
-        return insert_unique(std::move(value.first), std::move(value.second));
+    size_type insert_unique_impl(value_type&& value) {
+        return insert_unique_impl(std::move(value.first), std::move(value.second));
     }
 
-    size_type insert_unique(const value_type& value) { return insert_unique(value.first, value.second); }
+    size_type insert_unique_impl(const value_type& value) { return insert_unique_impl(value.first, value.second); }
+
+public:
+#ifndef EMH_NO_NONSTD_API
+    template <typename K, typename V> size_type insert_unique(K&& key, V&& val) {
+        return insert_unique_impl(std::forward<K>(key), std::forward<V>(val));
+    }
+
+    size_type insert_unique(value_type&& value) { return insert_unique_impl(std::move(value)); }
+
+    size_type insert_unique(const value_type& value) { return insert_unique_impl(value); }
+#endif
 
     /// Move every element of `rhs` that has no equivalent key here, erasing the
     /// moved ones from `rhs`.  Elements with a duplicate key stay in `rhs`.
@@ -946,7 +1096,7 @@ public:
         for (auto it = rhs.begin(); it != rhs.end();) {
             // Both branches are safe for a self-merge: every key is found.
             if (find(it->first) == end()) {
-                (void)insert_unique(it->first, std::move(it->second));
+                (void)insert_unique_impl(it->first, std::move(it->second));
                 it = rhs.erase(it);
             } else {
                 ++it;
@@ -1604,6 +1754,61 @@ private:
                 break;
         }
         group_out = INVALID; // unreachable for a live value index
+    }
+
+    /// Remove every dense value's index slot without moving values.  Unlike
+    /// erase_slot(), this never swaps the tail: values are being walked in
+    /// order and are all about to be destroyed.  On failure the index may be
+    /// partially cleared and its counters partially decremented; the caller
+    /// must reset all groups before using the table again.
+    [[nodiscard]] bool clear_slots_for_clear(size_type n) {
+        group_block* const blocks = _blocks;
+        value_type* const pairs = _pairs;
+        const HashT& hash_fn = _hasher;
+        const size_type groups = _num_groups;
+        const uint32_t mask = _mask;
+        size_type budget = groups;
+
+        for (size_type value_idx = 0; value_idx < n; ++value_idx) {
+            uint64_t h = static_cast<uint64_t>(hash_fn(pairs[value_idx].first));
+            if constexpr (!detail::is_avalanching_v<HashT>)
+                h = detail::mix64(h);
+            const uint32_t fw = detail::fingerprint_words[static_cast<uint8_t>(h)];
+            const uint8_t cls = static_cast<uint8_t>(h) & 7;
+            uint32_t g = static_cast<uint32_t>(home_of(h, mask));
+            uint32_t step = 0;
+
+            while (true) {
+                if (budget == 0)
+                    return false;
+                --budget;
+
+                group_block& b = blocks[g];
+                uint32_t lanes = detail::match_fingerprint(b.fingerprints, fw);
+                bool found = false;
+                while (lanes) {
+                    const uint32_t i = detail::ctz32(lanes);
+                    lanes &= lanes - 1;
+                    if (b.index[i] == value_idx) {
+                        b.fingerprints[i] = 0;
+                        found = true;
+                        break;
+                    }
+                }
+                if (found)
+                    break;
+
+                // This value's insertion counted itself in every group before
+                // its landing group.  Zero or saturated counters cannot be
+                // repaired safely here, so let the caller reset everything.
+                uint8_t& passed = b.overflows[cls];
+                if (passed == 0 || passed == OVERFLOW_SATURATED)
+                    return false;
+                --passed;
+                g = (g + (++step)) & mask;
+            }
+        }
+        return true;
     }
 
     // ------------------------------------------------------------------

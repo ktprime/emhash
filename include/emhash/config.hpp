@@ -21,6 +21,13 @@
 #define EMH_NO_WRITE_PREFETCH
 #endif
 
+// Standard-only surface (opt-in): define EMH_NO_NONSTD_API before including any
+// emhash map to hide the extensions std::unordered_map does not have --
+// try_get/set_get/try_set/insert_unique and the legacy precomputed-hash
+// overloads such as find(key, hash) / find(hash, key). find_with_hash(key, hash)
+// and hash(key) remain available in both modes.
+// #define EMH_NO_NONSTD_API
+
 #if defined(_MSC_VER) && defined(_M_X64)
 #include <intrin.h>
 #endif
