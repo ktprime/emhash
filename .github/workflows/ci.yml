@@ -13,7 +13,10 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}-${{ github.event_name }}
-  cancel-in-progress: true
+  # Cancel superseded runs on pull requests, but let pushes to main/master run
+  # to completion: a follow-up push used to cancel an in-flight run *and* fail
+  # to start its own, leaving the branch with no CI result at all.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # ==========================================================================
