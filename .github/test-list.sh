@@ -36,6 +36,7 @@ UNIT_TESTS=(
     test_small_data
     test_api_coverage
     test_api_contract
+    test_std_subset
     test_emilib_lifecycle
     test_ht8_optimizations
     test_ht8_hetero

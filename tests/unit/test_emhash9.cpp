@@ -275,6 +275,46 @@ TEST_CASE("emhash9: constant hasher still stores every key") {
     CHECK(m.size() == static_cast<size_t>(N / 2));
 }
 
+TEST_CASE("emhash9: sparse clear and saturated-counter fallback") {
+    constexpr int N = 20000;
+    Map m;
+    m.reserve(N);
+    for (int i = 0; i < N; ++i)
+        m[i] = i * 3;
+
+    // Keep only a few values in a large index: n * 8 < groups, so clear()
+    // takes the sparse path.  It must be immediately reusable afterwards.
+    for (int i = 8; i < N; ++i)
+        CHECK(m.erase(i) == 1);
+    m.clear();
+    CHECK(m.empty());
+    CHECK(m.begin() == m.end());
+    for (int i = 0; i < N; ++i)
+        m[i] = i * 5;
+    CHECK(m.size() == static_cast<size_t>(N));
+    for (int i = 0; i < N; ++i)
+        CHECK(m.at(i) == i * 5);
+
+    constexpr int M = 5000;
+    emhash9::HashMap<int, int, constant_hash> bad;
+    bad.reserve(M);
+    for (int i = 0; i < M; ++i)
+        bad[i] = i;
+    // The last value is far from home, and the home counters are saturated.
+    // Sparse clear must detect that and fall back to a complete index reset.
+    for (int i = 0; i < M - 1; ++i)
+        CHECK(bad.erase(i) == 1);
+    bad.clear();
+    CHECK(bad.empty());
+    for (int i = 0; i < 1000; ++i)
+        bad[i] = i + 1;
+    CHECK(bad.size() == 1000);
+    for (int i = 0; i < 1000; ++i)
+        CHECK(bad.at(i) == i + 1);
+    bad.clear();
+    CHECK(bad.empty());
+}
+
 TEST_CASE("emhash9: identity hasher on sequential keys") {
     emhash9::HashMap<uint64_t, uint64_t, identity_hash> m;
     constexpr int N = 50000;

@@ -13,10 +13,13 @@
 #include "common/maps.hpp"
 #include "emhash/version.hpp"
 
+#include <array>
+#include <cstddef>
 #include <functional>
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 
@@ -41,7 +44,17 @@ EMH_COMPILES(has_load_factor, std::declval<M&>().load_factor());
 EMH_COMPILES(has_max_load_factor, std::declval<M&>().max_load_factor(0.8f));
 EMH_COMPILES(has_iterators, std::declval<M&>().begin() != std::declval<M&>().end());
 EMH_COMPILES(has_insert_value, std::declval<M&>().insert(typename M::value_type(0, 1)));
+EMH_COMPILES(has_insert_convertible, std::declval<M&>().insert(std::declval<std::pair<short, double>>()));
+EMH_COMPILES(has_insert_hint,
+             std::declval<M&>().insert(std::declval<typename M::const_iterator>(), typename M::value_type(0, 1)));
+EMH_COMPILES(has_insert_hint_convertible, std::declval<M&>().insert(std::declval<typename M::const_iterator>(),
+                                                                    std::declval<std::pair<short, double>>()));
+EMH_COMPILES(has_erase_range, std::declval<M&>().erase(std::declval<typename M::const_iterator>(),
+                                                       std::declval<typename M::const_iterator>()));
 EMH_COMPILES(has_emplace_kv, std::declval<M&>().emplace(0, 1));
+EMH_COMPILES(has_emplace_value, std::declval<M&>().emplace(typename M::value_type(0, 1)));
+EMH_COMPILES(has_emplace_piecewise,
+             std::declval<M&>().emplace(std::piecewise_construct, std::make_tuple(0), std::make_tuple(1)));
 EMH_COMPILES(has_insert_or_assign, std::declval<M&>().insert_or_assign(0, 1));
 EMH_COMPILES(has_try_emplace_0, std::declval<M&>().try_emplace(0));
 EMH_COMPILES(has_try_emplace_1, std::declval<M&>().try_emplace(0, 1));
@@ -61,6 +74,9 @@ EMH_COMPILES(has_merge, std::declval<M&>().merge(std::declval<M&>()));
 EMH_COMPILES(has_hetero_find, std::declval<M&>().find(std::declval<const std::string_view&>()));
 EMH_COMPILES(has_hetero_erase, std::declval<M&>().erase(std::declval<const std::string_view&>()));
 EMH_COMPILES(has_ptr_try_get, std::declval<M&>().try_get(0));
+EMH_COMPILES(has_hash, std::declval<const M&>().hash(0));
+EMH_COMPILES(has_find_with_hash, std::declval<M&>().find_with_hash(0, uint64_t{0}));
+EMH_COMPILES(has_const_find_with_hash, std::declval<const M&>().find_with_hash(0, uint64_t{0}));
 EMH_COMPILES(has_insert_key, std::declval<M&>().insert(0));
 EMH_COMPILES(has_insert_unique, std::declval<M&>().insert_unique(0, 1));
 EMH_COMPILES(has_hash_function, std::declval<const M&>().hash_function());
@@ -188,6 +204,168 @@ TEST_CASE("API contract: all 8 maps core surface") {
     map_core_contract<imap3<int, int>>();
     map_core_contract<imap4<int, int>>();
     CHECK(true);
+}
+
+template <typename M> void prehash_lookup_contract() {
+    static_assert(has_hash<M>::value, "map must expose hash(key) for precomputed-hash lookup");
+    static_assert(has_find_with_hash<M>::value, "map must expose find_with_hash(key, hash)");
+    static_assert(has_const_find_with_hash<M>::value, "const map must expose find_with_hash(key, hash)");
+}
+
+TEST_CASE("API contract: portable precomputed-hash lookup") {
+    prehash_lookup_contract<map5<int, int>>();
+    prehash_lookup_contract<map6<int, int>>();
+    prehash_lookup_contract<map7<int, int>>();
+    prehash_lookup_contract<map8<int, int>>();
+    prehash_lookup_contract<map9<int, int>>();
+    CHECK(true);
+}
+
+namespace {
+struct PrehashKey {
+    int value;
+    bool operator==(const PrehashKey& other) const { return value == other.value; }
+};
+
+struct PrehashHasher {
+    static inline size_t calls = 0;
+    size_t operator()(const PrehashKey& key) const noexcept {
+        ++calls;
+        return static_cast<size_t>(key.value) * 0x9E3779B1u;
+    }
+};
+
+template <typename M> void prehash_lookup_runtime() {
+    using hash_type = decltype(std::declval<const M&>().hash(PrehashKey{0}));
+    M map;
+    for (int i = 0; i < 64; ++i)
+        static_cast<void>(map.emplace(PrehashKey{i}, i));
+
+    std::array<std::pair<PrehashKey, hash_type>, 128> queries;
+    for (std::size_t i = 0; i < 64; ++i) {
+        PrehashKey key{static_cast<int>(i)};
+        queries[i] = {key, map.hash(key)};
+    }
+    for (std::size_t i = 64; i < 128; ++i) {
+        PrehashKey key{static_cast<int>(i * 7)};
+        queries[i] = {key, map.hash(key)};
+    }
+
+    PrehashHasher::calls = 0;
+    const M& const_map = map;
+    for (std::size_t i = 0; i < 128; ++i) {
+        const auto& [key, hash] = queries[i];
+        auto it = map.find_with_hash(key, hash);
+        auto cit = const_map.find_with_hash(key, hash);
+        if (i < 64) {
+            REQUIRE(it != map.end());
+            REQUIRE(cit != const_map.end());
+            CHECK(it->second == static_cast<int>(i));
+            CHECK(cit->second == static_cast<int>(i));
+        } else {
+            CHECK(it == map.end());
+            CHECK(cit == const_map.end());
+        }
+    }
+    CHECK(PrehashHasher::calls == 0);
+}
+} // namespace
+
+TEST_CASE("API contract: find_with_hash uses the supplied hash") {
+    prehash_lookup_runtime<emhash5::HashMap<PrehashKey, int, PrehashHasher>>();
+    prehash_lookup_runtime<emhash6::HashMap<PrehashKey, int, PrehashHasher>>();
+    prehash_lookup_runtime<emhash7::HashMap<PrehashKey, int, PrehashHasher>>();
+    prehash_lookup_runtime<emhash8::HashMap<PrehashKey, int, PrehashHasher>>();
+    prehash_lookup_runtime<emhash9::HashMap<PrehashKey, int, PrehashHasher>>();
+}
+
+template <typename M> void standard_modifier_contract() {
+    using key_type = typename M::key_type;
+    using iterator = typename M::iterator;
+    using const_iterator = typename M::const_iterator;
+    using value_type = typename M::value_type;
+
+    static_assert(!std::is_const<key_type>::value, "map key_type must not be const-qualified");
+    static_assert(std::is_same<decltype(std::declval<M&>().find(0)), iterator>::value,
+                  "find(key) must return iterator");
+    static_assert(std::is_same<decltype(std::declval<const M&>().find(0)), const_iterator>::value,
+                  "const find(key) must return const_iterator");
+    static_assert(std::is_same<decltype(std::declval<M&>().count(0)), typename M::size_type>::value,
+                  "count(key) must return size_type");
+    static_assert(std::is_same<decltype(std::declval<M&>().contains(0)), bool>::value,
+                  "contains(key) must return bool");
+    static_assert(std::is_same<decltype(std::declval<M&>().at(0)), typename M::mapped_type&>::value,
+                  "at(key) must return mapped_type&");
+    static_assert(std::is_same<decltype(std::declval<const M&>().at(0)), const typename M::mapped_type&>::value,
+                  "const at(key) must return const mapped_type&");
+    static_assert(std::is_same<decltype(std::declval<M&>().erase(0)), typename M::size_type>::value,
+                  "erase(key) must return size_type");
+    static_assert(std::is_same<decltype(std::declval<M&>()[0]), typename M::mapped_type&>::value,
+                  "operator[](key) must return mapped_type&");
+
+    static_assert(
+        std::is_same<decltype(std::declval<M&>().insert(std::declval<value_type>())), std::pair<iterator, bool>>::value,
+        "insert(value_type) must return pair<iterator, bool>");
+    static_assert(has_insert_convertible<M>::value, "insert(P&&) must accept pairs convertible to value_type");
+    static_assert(
+        std::is_same<decltype(std::declval<M&>().insert(std::declval<const_iterator>(), std::declval<value_type>())),
+                     iterator>::value,
+        "insert(hint, value) must return iterator");
+    static_assert(has_insert_hint_convertible<M>::value, "insert(hint, P&&) must accept convertible pairs");
+    static_assert(std::is_same<decltype(std::declval<M&>().emplace(0, 1)), std::pair<iterator, bool>>::value,
+                  "emplace(args...) must return pair<iterator, bool>");
+    static_assert(has_emplace_value<M>::value, "emplace(value_type) must compile");
+    static_assert(has_emplace_piecewise<M>::value, "emplace(piecewise_construct, ...) must compile");
+    static_assert(has_erase_range<M>::value, "erase(first, last) must accept a const_iterator range");
+    static_assert(
+        std::is_same<decltype(std::declval<M&>().erase(std::declval<const_iterator>(), std::declval<const_iterator>())),
+                     iterator>::value,
+        "erase(first, last) must return iterator");
+}
+
+TEST_CASE("API contract: standard lookup and modifier signatures") {
+    standard_modifier_contract<map5<int, int>>();
+    standard_modifier_contract<map6<int, int>>();
+    standard_modifier_contract<map7<int, int>>();
+    standard_modifier_contract<map8<int, int>>();
+    standard_modifier_contract<map9<int, int>>();
+    CHECK(true);
+}
+
+TEST_CASE("API contract: standard insert/emplace forms are callable") {
+    auto exercise = [](auto& map) {
+        using map_type = std::decay_t<decltype(map)>;
+        using value_type = typename map_type::value_type;
+        auto hint = map.cbegin();
+
+        auto inserted = map.insert(std::pair<short, double>{1, 2.5});
+        CHECK(inserted.second);
+        CHECK(inserted.first->second == 2);
+        auto hinted = map.insert(hint, std::pair<short, double>{2, 3.5});
+        CHECK(map.contains(2));
+        CHECK(hinted == map.find(2));
+        CHECK(hinted != map.end());
+        CHECK(map.emplace(value_type{3, 4}).second);
+        CHECK(map.emplace(std::piecewise_construct, std::make_tuple(4), std::make_tuple(5)).second);
+        CHECK(map.size() == 4);
+
+        auto first = map.cbegin();
+        auto last = first;
+        ++last;
+        CHECK(map.erase(first, last) != map.end());
+        CHECK(map.size() == 3);
+    };
+
+    map5<int, int> m5;
+    map6<int, int> m6;
+    map7<int, int> m7;
+    map8<int, int> m8;
+    map9<int, int> m9;
+    exercise(m5);
+    exercise(m6);
+    exercise(m7);
+    exercise(m8);
+    exercise(m9);
 }
 
 TEST_CASE("API contract: try_emplace zero/one/multi-arg (issue #104)") {
