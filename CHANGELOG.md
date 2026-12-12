@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-12
+
+### Fixed
+- `scripts/amalgamate.sh` never listed `hash_table9.hpp`, so the single-header `dist/emhash.hpp` shipped in 1.4.0 was missing `emhash9::HashMap` entirely; the amalgamated distribution now carries it (verified by building all nine maps from the generated header with g++ and clang)
+
 ## [1.4.0] - 2026-12-12
 
 ### Changed
@@ -35,7 +40,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Obsolete `include/emilib/emihmap1_opt.hpp` (namespace `emilib1_opt`, 1094 lines) and its manual benchmark `bench/bench_emihmap1_opt.cpp`: an undocumented experimental emihmap1 variant, registered in no CMake target and superseded by the allocator-aware `emihmap1.hpp`
 
 ### Fixed
-- `scripts/amalgamate.sh` never listed `hash_table9.hpp`, so the single-header `dist/emhash.hpp` was missing `emhash9::HashMap` entirely; the amalgamated distribution now carries it (verified by building all nine maps from the generated header with g++ and clang)
 - `emhash/version.hpp` exposes its C++ constants under MSVC by checking `_MSVC_LANG` as well as `__cplusplus`; the previous check left `emhash::version_*` unavailable in normal MSVC C++17 builds
 - `emhash/version.hpp` now matches the root `VERSION` (1.3.0); a new `scripts/check_version.py` gate keeps C++ macros, README release references and release tags synchronized, and the amalgamated header now includes version metadata
 - `emihmap3.hpp`: the raw block was rebound through `std::max_align_t` to obtain SIMD-state alignment, but `max_align_t` is only 8B-aligned on MSVC/x64 (`long double == double`), so `polymorphic_allocator`/`std::allocator` handed back 8B-aligned blocks and the unconditionally used `_mm_load_si128` faulted (0xC0000005) on the first `rehash` under MSVC /O2 — `test_allocator` failed on 5 CI jobs. Rebind to an explicit `struct alignas(64) AlignedBlock` instead (sizeof == alignment, covers SSE2/AVX2/AVX512 state alignment on every compiler)
@@ -170,7 +174,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Comprehensive benchmark suite
 - Third-party comparison benchmarks
 
-[Unreleased]: https://github.com/ktprime/emhash/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/ktprime/emhash/compare/v1.4.1...HEAD
+[1.4.1]: https://github.com/ktprime/emhash/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/ktprime/emhash/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/ktprime/emhash/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/ktprime/emhash/compare/v1.1.0...v1.2.0
