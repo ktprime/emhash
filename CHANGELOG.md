@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `scripts/amalgamate.sh` never listed `hash_table9.hpp`, so the single-header `dist/emhash.hpp` was missing `emhash9::HashMap` entirely; the amalgamated distribution now carries it (verified by building all nine maps from the generated header with g++ and clang)
+
 ## [1.4.0] - 2026-12-12
 
 ### Changed

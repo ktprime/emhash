@@ -41,6 +41,7 @@ HEADERS=(
     "emhash/hash_table6.hpp"
     "emhash/hash_table7.hpp"
     "emhash/hash_table8.hpp"
+    "emhash/hash_table9.hpp"
     "emhash/hash_set2.hpp"
     "emhash/hash_set3.hpp"
     "emhash/hash_set4.hpp"
