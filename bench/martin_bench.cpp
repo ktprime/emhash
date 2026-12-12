@@ -279,58 +279,161 @@ template <typename T> struct default_hash : ankerl::unordered_dense::hash<T> {};
 template <typename T> struct default_hash : std::hash<T> {};
 #endif
 
-static std::map<std::string_view, std::string_view> show_name = {
-    {"emhash7", "emhash7"},
-    {"emhash8", "emhash8"},
-    {"emhash9", "emhash9"},
-    //{"emhash5", "emhash5"},
-    //{"emhash6", "emhash6"},
+// ============================================================================
+// Map registry
+// ============================================================================
+// One entry per benchmarked table:
+//   X(id, display, template, enabled_by_default, unique_copy)
+//     id             stable CLI/compile-time name ("emhash9", "boost", ...)
+//     display        name written to CSV/JSON and printed at startup
+//     template       fully-qualified class template; instantiated as
+//                    template<Key, Value, Hash>
+//     enabled_default 1 = in the default suite, 0 = only when explicitly selected
+//     unique_copy    1 = copy phase uses insert_unique(k, v) (emhash5-9 fast path)
+//
+// Adding a map no longer requires touching 15 case bodies or an 800-line
+// runTest(): add one X() line here and a selector character in the legacy flag
+// parser (mb_toggle_for_char).
+//
+// Compile-time trimming: -DMB_ONE_MAP=emhash9 (or its registry index) keeps
+// ONLY that map in the tuple of instantiated types.  The others still appear
+// in the enum/table but MB_MAP_ENABLED is 0, so dispatch skips them at compile
+// time (if constexpr) and their templates are never instantiated.
+#ifndef MB_ONE_MAP
+#define MB_ONE_MAP
+#endif
+// -DMB_ONE_MAP=emhash9 arrives unquoted; stringify it after one expansion so
+// both `-DMB_ONE_MAP=emhash9` and `-DMB_ONE_MAP="\"emhash9\""` work.
+#define MB_STR_(x) #x
+#define MB_STR(x) MB_STR_(x)
+#define MB_ONE_MAP_S MB_STR(MB_ONE_MAP)
 
-//    {"emilib1", "emilib1"},
-//    {"emilib1m", "emilib1m"},
-    {"emilib2", "emilib2"},
-    {"emilib3", "emilib3"},
-    {"emilib4", "emilib4"},
+#define MB_MAP_LIST(X)                                                                                                 \
+    X(emhash5, "emhash5", emhash5::HashMap, 0, 1)                                                                      \
+    X(emhash6, "emhash6", emhash6::HashMap, 0, 1)                                                                      \
+    X(emhash7, "emhash7", emhash7::HashMap, 1, 1)                                                                      \
+    X(emhash8, "emhash8", emhash8::HashMap, 1, 1)                                                                      \
+    X(emhash9, "emhash9", emhash9::HashMap, 1, 1)                                                                      \
+    X(ankerl, "martin dense", ankerl::unordered_dense::map, 1, 0)                                                      \
+    X(emilib1, "emilib1", emilib::HashMap, 0, 0)                                                                       \
+    X(emilib1m, "emilib1m", emilib1m::HashMap, 0, 0)                                                                   \
+    X(emilib2, "emilib2", emilib2::HashMap, 1, 0)                                                                      \
+    X(emilib3, "emilib3", emilib3::HashMap, 1, 0)                                                                      \
+    X(emilib4, "emilib4", emilib4::HashMap, 1, 0)                                                                      \
+    MB_MAP_BOOST(X)                                                                                                    \
+    MB_MAP_INDIVI(X)                                                                                                   \
+    MB_MAP_ABSL(X)
 
 #if HAVE_BOOST
-    {"boost", "boost flat"},
+#define MB_MAP_BOOST(X) X(boost, "boost flat", boost::unordered_flat_map, 1, 0)
+#else
+#define MB_MAP_BOOST(X)
 #endif
-
 #if HAVE_INDIVI
-    {"flat_u", "indivi_umap"},
-//{"flat_w", "indivi_wmap"},
+#define MB_MAP_INDIVI(X)                                                                                               \
+    X(flat_u, "indivi_umap", indivi::flat_umap, 1, 0)                                                                  \
+    X(flat_w, "indivi_wmap", indivi::flat_wmap, 0, 0)
+#else
+#define MB_MAP_INDIVI(X)
 #endif
-
-    //    {"fhash_table", "fht"},
-    {"ankerl", "martin dense"},
-
 #if ABSL_HMAP
-    {"absl", "absl flat"},
+#define MB_MAP_ABSL(X) X(absl, "absl flat", absl::flat_hash_map, 1, 0)
+#else
+#define MB_MAP_ABSL(X)
 #endif
+
+// Registry indices (stable order; used by -DMB_ONE_MAP=<index>).
+enum : int {
+#define MB_ENUM(id, disp, tmpl, def, uniq) MB_IDX_##id,
+    MB_MAP_LIST(MB_ENUM)
+#undef MB_ENUM
+        MB_MAP_COUNT
 };
 
-static const char* find_hash(const std::string& map_name) {
-    // Must run before the "emilib" prefix entry: emilib1m's mangled name also contains
-    // "emilib" within the first ten characters.
-    if (map_name.find("emilib1m") < 10)
-        return show_name.count("emilib1m") ? show_name["emilib1m"].data() : nullptr;
-    if (map_name.find("emilib2") < 10)
-        return show_name.count("emilib2") ? show_name["emilib2"].data() : nullptr;
-    if (map_name.find("emilib3") < 10)
-        return show_name.count("emilib3") ? show_name["emilib3"].data() : nullptr;
-    if (map_name.find("emilib4") < 10)
-        return show_name.count("emilib4") ? show_name["emilib4"].data() : nullptr;
-    if (map_name.find("flat_u") < 30)
-        return show_name.count("flat_u") ? show_name["flat_u"].data() : nullptr;
-    if (map_name.find("flat_w") < 30)
-        return show_name.count("flat_w") ? show_name["flat_w"].data() : nullptr;
-
-    for (const auto& kv : show_name) {
-        if (map_name.find(kv.first) < 10)
-            return kv.second.data();
+static constexpr bool mb_one_map_str_equal(const char* a, const char* b) {
+    while (*a && *b) {
+        if (*a != *b)
+            return false;
+        ++a;
+        ++b;
     }
+    return *a == *b;
+}
+static constexpr int mb_one_map_index(const char* s) {
+    if (*s < '0' || *s > '9')
+        return -1;
+    int v = 0;
+    while (*s >= '0' && *s <= '9')
+        v = v * 10 + (*s++ - '0');
+    return v;
+}
+// Compile-time selected flag.  Empty MB_ONE_MAP -> every map selected;
+// otherwise match either the id string or the numeric registry index.
+static constexpr bool mb_one_map_is(const char* name, int index) {
+    return MB_ONE_MAP_S[0] == '\0' || mb_one_map_str_equal(MB_ONE_MAP_S, name) ||
+           mb_one_map_index(MB_ONE_MAP_S) == index;
+}
+#define MB_MAP_ENABLED(id) mb_one_map_is(#id, MB_IDX_##id)
+
+struct MapInfo {
+    const char* id;
+    const char* display;
+    bool enabled_default;
+    bool compiled; // false when compiled out by MB_ONE_MAP
+    bool unique_copy;
+};
+
+static const MapInfo g_map_info[] = {
+#define MB_INFO(id, disp, tmpl, def, uniq) {#id, disp, def != 0, MB_MAP_ENABLED(id), uniq != 0},
+    MB_MAP_LIST(MB_INFO)
+#undef MB_INFO
+};
+
+// Runtime enablement: defaults from the registry, then legacy character flags
+// toggle ids by name.
+static std::map<std::string_view, std::string_view> show_name;
+static std::set<std::string> g_explicit_map_ids;
+
+// Per-case upstream exclusions.  Cases 12/13 deliberately omitted some tables
+// (slow erase(begin()) paths, emilib4 API/behavior differences); keep the
+// default suite identical to the hand-written runTest.  An explicit --maps=id
+// request overrides the exclusion so users can still probe those tables.
+static bool mb_case_default_allows(int case_no, const char* id) {
+    const std::string_view s(id);
+    if (case_no == 12) { // InsertEraseContinue: no absl/boost/indivi/emilib4
+        return s != "absl" && s != "boost" && s != "flat_u" && s != "flat_w" && s != "emilib4";
+    }
+    if (case_no == 13) { // InsertEraseBegin: same set, also no absl/indivi
+        return s != "absl" && s != "boost" && s != "flat_u" && s != "flat_w" && s != "emilib4";
+    }
+    return true;
+}
+
+static void init_show_name() {
+    for (const auto& m : g_map_info) {
+        if (m.compiled && m.enabled_default)
+            show_name.emplace(m.id, m.display);
+    }
+}
+
+static const MapInfo* find_map_info(const char* id) {
+    for (const auto& m : g_map_info)
+        if (std::string_view(m.id) == id)
+            return &m;
     return nullptr;
 }
+
+static bool map_enabled(const char* id) {
+    const MapInfo* m = find_map_info(id);
+    if (!m || !m->compiled)
+        return false;
+    return show_name.find(id) != show_name.end();
+}
+
+// Every bench case gets the display name from the dispatcher, eliminating
+// typeid demangling/prefix matching (which was order-sensitive for emilib1m).
+static thread_local const char* g_current_map_name = nullptr;
+static thread_local int g_current_case = 0;
 
 #ifndef RT
 #define RT 2 // 2 wyrand 1 sfc64 3 RomuDuoJr 4 Lehmer64 5 mt19937_64
@@ -454,7 +557,7 @@ static inline double now2sec() {
 }
 
 template <typename HMAP> static void bench_insert() {
-    auto map_name = find_hash(typeid(HMAP).name());
+    const char* map_name = g_current_map_name;
     if (!map_name)
         return;
     HMAP hmap;
@@ -569,7 +672,7 @@ template <typename HMAP> static void bench_insert() {
 }
 
 template <typename HMAP, bool unique = false> static void bench_AccidentallyQuadratic() {
-    auto map_name = find_hash(typeid(HMAP).name());
+    const char* map_name = g_current_map_name;
     if (!map_name)
         return;
     printf("    %20s:", map_name);
@@ -625,7 +728,7 @@ template <typename HMAP, bool unique = false> static void bench_AccidentallyQuad
 }
 
 template <typename HMAP> static void bench_InsertEraseBegin() {
-    auto map_name = find_hash(typeid(HMAP).name());
+    const char* map_name = g_current_map_name;
     if (!map_name)
         return;
     printf("    %20s:", map_name);
@@ -669,7 +772,7 @@ template <typename HMAP> static void bench_InsertEraseBegin() {
 }
 
 template <typename HMAP> static void bench_InsertEraseContinue() {
-    auto map_name = find_hash(typeid(HMAP).name());
+    const char* map_name = g_current_map_name;
     if (!map_name)
         return;
     printf("    %20s:", map_name);
@@ -764,7 +867,7 @@ template <class ForwardIt, class T> static void iotas(ForwardIt first, ForwardIt
 }
 
 template <typename HMAP> static void bench_randomInsertErase() {
-    auto map_name = find_hash(typeid(HMAP).name());
+    const char* map_name = g_current_map_name;
     if (!map_name)
         return;
     HMAP hmap;
@@ -856,7 +959,7 @@ template <typename HMAP> static void bench_randomInsertErase() {
 }
 
 template <typename HMAP> static void bench_CreateInsert() {
-    auto map_name = find_hash(typeid(HMAP).name());
+    const char* map_name = g_current_map_name;
     if (!map_name)
         return;
     printf("    %20s:", map_name);
@@ -956,7 +1059,7 @@ static constexpr uint32_t x0 = (uint32_t)RND;
 static constexpr bool is_del = (x0 % 2 == 0);
 
 template <typename HMAP> static void bench_udb3() {
-    auto map_name = find_hash(typeid(HMAP).name());
+    const char* map_name = g_current_map_name;
     if (!map_name)
         return;
     printf("    %20s:", map_name);
@@ -999,7 +1102,7 @@ template <typename HMAP> static void bench_udb3() {
 }
 
 template <typename HMAP> static void bench_randomDistinct2() {
-    auto map_name = find_hash(typeid(HMAP).name());
+    const char* map_name = g_current_map_name;
     if (!map_name)
         return;
     HMAP hmap;
@@ -1125,7 +1228,7 @@ static inline int fasta_next() {
 template <typename HMAP> static void bench_knucleotide() {
     static constexpr size_t n = 25000000;
 
-    auto map_name = find_hash(typeid(HMAP).name());
+    const char* map_name = g_current_map_name;
     if (!map_name)
         return;
     printf("    %20s:", map_name);
@@ -1247,7 +1350,7 @@ static void game_of_life(const char* name, size_t nsteps, size_t finalPopulation
 }
 
 template <typename HMAP> static void bench_GameOfLife() {
-    auto map_name = find_hash(typeid(HMAP).name());
+    const char* map_name = g_current_map_name;
     if (!map_name)
         return;
     printf("    %20s:", map_name);
@@ -1314,7 +1417,7 @@ template <typename HMAP> static void bench_GameOfLife() {
 }
 
 template <typename HMAP> static void bench_copy() {
-    auto map_name = find_hash(typeid(HMAP).name());
+    const char* map_name = g_current_map_name;
     if (!map_name)
         return;
     printf("    %20s:", map_name);
@@ -1472,7 +1575,7 @@ static uint64_t randomFindInternalString(size_t numRandom, size_t const length, 
 }
 
 template <typename HMAP> static void bench_randomFindString() {
-    auto map_name = find_hash(typeid(HMAP).name());
+    const char* map_name = g_current_map_name;
     if (!map_name)
         return;
     printf("    %20s:", map_name);
@@ -1521,7 +1624,7 @@ template <typename HMAP> static void bench_randomFindString() {
 }
 
 template <typename HMAP> static void bench_randomEraseString() {
-    auto map_name = find_hash(typeid(HMAP).name());
+    const char* map_name = g_current_map_name;
     if (!map_name)
         return;
     printf("    %20s:", map_name);
@@ -1610,7 +1713,7 @@ static uint64_t randomFindInternal(size_t numRandom, uint64_t bitMask, const siz
 }
 
 template <typename HMAP> static void bench_IterateIntegers() {
-    auto map_name = find_hash(typeid(HMAP).name());
+    const char* map_name = g_current_map_name;
     if (!map_name)
         return;
     HMAP hmap;
@@ -1693,7 +1796,7 @@ template <typename HMAP> static void bench_IterateIntegers() {
 }
 
 template <typename HMAP> static void bench_randomFind(size_t numInserts, size_t numFindsPerInsert) {
-    auto map_name = find_hash(typeid(HMAP).name());
+    const char* map_name = g_current_map_name;
     if (!map_name)
         return;
     printf("    %20s:", map_name);
@@ -1740,541 +1843,249 @@ template <typename HMAP> static void bench_randomFind(size_t numInserts, size_t 
     }
 }
 
+// ============================================================================
+// Case registry and type-safe dispatch
+// ============================================================================
+// Each case declares its key/value/hash types once.  The dispatcher then walks
+// the map registry, instantiating bench_fn<Map<Key, Val, Hash>> for every
+// enabled map.  This replaces ~800 lines of per-case hand-written map lists.
+//
+// Cases:
+//   MB_CASE(number, fn, key, val)
+//       simple case:           fn<Map>()
+//   MB_CASE_UNIQ(number, fn, key, val)
+//       emhash5-9 copy path:   fn<Map, true>() when the registry says unique_copy
+//   MB_CASE_SIZED(number, fn, key, val)
+//       size-tiered case:      fn<Map>(inserts, finds_per_insert), once per tier
+//
+// Adding a workload: write the template function, add one MB_CASE line here.
+// Its number determines -b<N>e<M> selection and the per-case CSV file name.
+
+// Map type constructor.  Every registered template takes exactly <K,V,H>.
+#define MB_MAP_TYPE(id, key, val, hash) MB_MAP_TMPL_##id(key, val, hash)
+#define MB_MAP_TMPL_emhash5(K, V, H) emhash5::HashMap<K, V, H>
+#define MB_MAP_TMPL_emhash6(K, V, H) emhash6::HashMap<K, V, H>
+#define MB_MAP_TMPL_emhash7(K, V, H) emhash7::HashMap<K, V, H>
+#define MB_MAP_TMPL_emhash8(K, V, H) emhash8::HashMap<K, V, H>
+#define MB_MAP_TMPL_emhash9(K, V, H) emhash9::HashMap<K, V, H>
+#define MB_MAP_TMPL_ankerl(K, V, H) ankerl::unordered_dense::map<K, V, H>
+#define MB_MAP_TMPL_emilib1(K, V, H) emilib::HashMap<K, V, H>
+#define MB_MAP_TMPL_emilib1m(K, V, H) emilib1m::HashMap<K, V, H>
+#define MB_MAP_TMPL_emilib2(K, V, H) emilib2::HashMap<K, V, H>
+#define MB_MAP_TMPL_emilib3(K, V, H) emilib3::HashMap<K, V, H>
+#define MB_MAP_TMPL_emilib4(K, V, H) emilib4::HashMap<K, V, H>
+#if HAVE_BOOST
+#define MB_MAP_TMPL_boost(K, V, H) boost::unordered_flat_map<K, V, H>
+#endif
+#if HAVE_INDIVI
+#define MB_MAP_TMPL_flat_u(K, V, H) indivi::flat_umap<K, V, H>
+#define MB_MAP_TMPL_flat_w(K, V, H) indivi::flat_wmap<K, V, H>
+#endif
+#if ABSL_HMAP
+#define MB_MAP_TMPL_absl(K, V, H) absl::flat_hash_map<K, V, H>
+#endif
+
+// Function templates cannot be passed as template-template arguments, so each
+// case gets a zero-cost struct wrapper.  Dispatch then calls Bench<Map>::run().
+#define MB_WRAP_SIMPLE(fn)                                                                                             \
+    template <typename Map> struct MBWrap_##fn {                                                                       \
+        static void run() { fn<Map>(); }                                                                               \
+    }
+#define MB_WRAP_SIZED(fn)                                                                                              \
+    template <typename Map> struct MBWrap_##fn {                                                                       \
+        static void run(size_t inserts, size_t finds) { fn<Map>(inserts, finds); }                                     \
+    }
+#define MB_WRAP_UNIQ(fn)                                                                                               \
+    template <typename Map, bool Unique> struct MBWrap_##fn {                                                          \
+        static void run() { fn<Map, Unique>(); }                                                                       \
+    }
+
+MB_WRAP_SIMPLE(bench_IterateIntegers);
+MB_WRAP_SIMPLE(bench_randomFindString);
+MB_WRAP_SIMPLE(bench_randomEraseString);
+MB_WRAP_SIMPLE(bench_copy);
+MB_WRAP_SIMPLE(bench_insert);
+MB_WRAP_SIMPLE(bench_randomInsertErase);
+MB_WRAP_SIMPLE(bench_randomDistinct2);
+MB_WRAP_SIMPLE(bench_knucleotide);
+MB_WRAP_SIMPLE(bench_GameOfLife);
+MB_WRAP_SIMPLE(bench_InsertEraseContinue);
+MB_WRAP_SIMPLE(bench_InsertEraseBegin);
+MB_WRAP_SIMPLE(bench_CreateInsert);
+MB_WRAP_SIMPLE(bench_udb3);
+MB_WRAP_SIZED(bench_randomFind);
+MB_WRAP_UNIQ(bench_AccidentallyQuadratic);
+
+#undef MB_WRAP_SIMPLE
+#undef MB_WRAP_SIZED
+#undef MB_WRAP_UNIQ
+
+// Run one map for a simple case.  MB_MAP_ENABLED(id) is a constant expression:
+// when MB_ONE_MAP is set, every other branch is discarded before the Map type
+// is named, so its benchmark template is never instantiated.
+template <typename Key, typename Val, typename Hash, template <typename> class Bench>
+static void dispatch_simple(const char* title) {
+    puts(title);
+#define MB_DISPATCH_CALL(id, disp, tmpl, def, uniq)                                                                    \
+    if constexpr (MB_MAP_ENABLED(id)) {                                                                                \
+        if (map_enabled(#id) &&                                                                                        \
+            (g_explicit_map_ids.count(#id) || mb_case_default_allows(g_current_case, #id))) {                          \
+            using MBMap = MB_MAP_TMPL_##id(Key, Val, Hash);                                                            \
+            g_current_map_name = disp;                                                                                 \
+            Bench<MBMap>::run();                                                                                       \
+        }                                                                                                              \
+    }
+    MB_MAP_LIST(MB_DISPATCH_CALL)
+#undef MB_DISPATCH_CALL
+    g_current_map_name = nullptr;
+}
+
+template <typename Key, typename Val, typename Hash, template <typename, bool> class Bench>
+static void dispatch_uniq(const char* title) {
+    puts(title);
+#define MB_DISPATCH_CALL(id, disp, tmpl, def, uniq)                                                                    \
+    if constexpr (MB_MAP_ENABLED(id)) {                                                                                \
+        if (map_enabled(#id) &&                                                                                        \
+            (g_explicit_map_ids.count(#id) || mb_case_default_allows(g_current_case, #id))) {                          \
+            using MBMap = MB_MAP_TMPL_##id(Key, Val, Hash);                                                            \
+            g_current_map_name = disp;                                                                                 \
+            Bench<MBMap, uniq != 0>::run();                                                                            \
+        }                                                                                                              \
+    }
+    MB_MAP_LIST(MB_DISPATCH_CALL)
+#undef MB_DISPATCH_CALL
+    g_current_map_name = nullptr;
+}
+
+template <typename Key, typename Val, typename Hash, template <typename> class Bench>
+static void dispatch_sized(const char* title, size_t num_inserts, size_t num_finds) {
+#define MB_DISPATCH_CALL(id, disp, tmpl, def, uniq)                                                                    \
+    if constexpr (MB_MAP_ENABLED(id)) {                                                                                \
+        if (map_enabled(#id) &&                                                                                        \
+            (g_explicit_map_ids.count(#id) || mb_case_default_allows(g_current_case, #id))) {                          \
+            using MBMap = MB_MAP_TMPL_##id(Key, Val, Hash);                                                            \
+            g_current_map_name = disp;                                                                                 \
+            Bench<MBMap>::run(num_inserts, num_finds);                                                                 \
+        }                                                                                                              \
+    }
+    MB_MAP_LIST(MB_DISPATCH_CALL)
+#undef MB_DISPATCH_CALL
+    g_current_map_name = nullptr;
+}
+
+// Case registry, in legacy order (numbers 1-15 are part of the CLI contract:
+// -b6e8 and per-case CSV prefixes rely on them).
+//   X(number, csv_name, fn, kind, key, value, hash, title)
+// kind:
+//   SIMPLE  fn<Map>()
+//   UNIQ    fn<Map, true/false>() according to the map registry's unique_copy
+//   CUSTOM  fn() handles its own size tiers (see run_case_randomFind)
+// Adding a workload: write the wrapper above and add one X() row; the startup
+// list, switch dispatch and CSV file naming all derive from this table.
+static void run_case_randomFind();
+
+#define MB_CASE_LIST(X)                                                                                                \
+    X(1, "bench_IterateIntegers", bench_IterateIntegers, SIMPLE, uint64_t, uint64_t, default_hash<uint64_t>,           \
+      "\nbench_IterateIntegers:")                                                                                     \
+    X(2, "bench_randomFindString", bench_randomFindString, SIMPLE, std::string, size_t,                               \
+      default_hash<std::string>, "\nbench_randomFindString:")                                                         \
+    X(3, "bench_randomEraseString", bench_randomEraseString, SIMPLE, std::string, int,                                \
+      default_hash<std::string>, "\nbench_randomEraseString:")                                                        \
+    X(4, "bench_copy", bench_copy, SIMPLE, uint64_t, int, default_hash<uint64_t>, "\nbench_copy:")                     \
+    X(5, "bench_randomFind", run_case_randomFind, CUSTOM, size_t, size_t, default_hash<size_t>, "")                    \
+    X(6, "bench_insert", bench_insert, SIMPLE, int, int, default_hash<int>, "\nbench_insert:")                         \
+    X(7, "bench_randomInsertErase", bench_randomInsertErase, SIMPLE, uint64_t, int, default_hash<uint64_t>,            \
+      "\nbench_randomInsertErase:")                                                                                   \
+    X(8, "bench_randomDistinct2", bench_randomDistinct2, SIMPLE, int, int, default_hash<int>,                          \
+      "\nbench_randomDistinct2:")                                                                                     \
+    X(9, "bench_knucleotide", bench_knucleotide, SIMPLE, uint64_t, uint32_t, default_hash<uint64_t>,                   \
+      "\nbench_knucleotide:")                                                                                         \
+    X(10, "bench_GameOfLife", bench_GameOfLife, SIMPLE, uint32_t, bool, default_hash<uint32_t>,                        \
+      "\nbench_GameOfLife:")                                                                                          \
+    X(11, "bench_AccidentallyQuadratic", bench_AccidentallyQuadratic, UNIQ, int, int, default_hash<int>,                \
+      "\nbench_AccidentallyQuadratic (10M int insert.copy.iterator):")                                                \
+    X(12, "bench_InsertEraseContinue", bench_InsertEraseContinue, SIMPLE, int, int, default_hash<int>,                 \
+      "\nbench_InsertEraseContinue:")                                                                                 \
+    X(13, "bench_InsertEraseBegin", bench_InsertEraseBegin, SIMPLE, int64_t, int, default_hash<int64_t>,               \
+      "\nbench_InsertEraseBegin:")                                                                                    \
+    X(14, "bench_CreateInsert", bench_CreateInsert, SIMPLE, int, int, default_hash<int>,                                \
+      "\nbench_CreateInsert:")                                                                                        \
+    X(15, "bench_udb3", bench_udb3, SIMPLE, uint32_t, uint32_t, default_hash<int>, "\nbench_udb3:")
+
+struct CaseInfo {
+    int number;
+    const char* name;
+};
+
+static const CaseInfo g_cases[] = {
+#define MB_CASE_ROW(num, name, fn, kind, key, val, hash, title) {num, name},
+    MB_CASE_LIST(MB_CASE_ROW)
+#undef MB_CASE_ROW
+};
+static constexpr int MB_CASE_COUNT = int(sizeof(g_cases) / sizeof(g_cases[0]));
+
+static void run_case_randomFind() {
+    using hash_func = default_hash<size_t>;
+    puts("\nbench_randomFind:");
+    // Fixed seed: the 6 workload sizes must not vary run to run, otherwise
+    // numbers are not reproducible or comparable.
+    MRNG rng(RND);
+    const size_t numInserts[] = {(size_t)rng() % 123 + 123,         (size_t)rng() % 1234 + 1234,
+                                 (size_t)rng() % 12345 + 12345,     (size_t)rng() % 123456 + 123456,
+                                 (size_t)rng() % 1234567 + 1234567, (size_t)rng() % 12345678 + 12345678};
+    constexpr size_t numFindsPerInsert[] = {800000, 50000, 5000, 200, 10, 2};
+    for (size_t i = 0; i < sizeof(numInserts) / sizeof(numInserts[0]); ++i) {
+        dispatch_sized<size_t, size_t, hash_func, MBWrap_bench_randomFind>("", numInserts[i],
+                                                                           numFindsPerInsert[i]);
+        putchar('\n');
+    }
+}
+
+#define MB_RUN_SIMPLE(fn, key, val, hash, title)                                                                       \
+    dispatch_simple<key, val, hash, MBWrap_##fn>(title)
+#define MB_RUN_UNIQ(fn, key, val, hash, title)                                                                         \
+    dispatch_uniq<key, val, hash, MBWrap_##fn>(title)
+#define MB_RUN_CUSTOM(fn, key, val, hash, title) fn()
+
+static void run_case(int n) {
+    g_current_case = n;
+    switch (n) {
+#define MB_CASE_DISPATCH(num, name, fn, kind, key, val, hash, title)                                                   \
+    case num:                                                                                                          \
+        MB_RUN_##kind(fn, key, val, hash, title);                                                                      \
+        break;
+        MB_CASE_LIST(MB_CASE_DISPATCH)
+#undef MB_CASE_DISPATCH
+    }
+    flush_case_results(n, g_cases[n - 1].name);
+}
+
+#undef MB_RUN_SIMPLE
+#undef MB_RUN_UNIQ
+#undef MB_RUN_CUSTOM
+#undef MB_CASE_LIST
+
 static void runTest(int sflags, int eflags) {
     const auto start = now2sec();
-
-    if (sflags <= 1 && eflags >= 1) {
-        using hash_func = default_hash<uint64_t>;
-
-        puts("\nbench_IterateIntegers:");
-
-        { bench_IterateIntegers<emhash5::HashMap<uint64_t, uint64_t, hash_func>>(); }
-        { bench_IterateIntegers<emhash8::HashMap<uint64_t, uint64_t, hash_func>>(); }
-        { bench_IterateIntegers<emhash9::HashMap<uint64_t, uint64_t, hash_func>>(); }
-        { bench_IterateIntegers<emhash7::HashMap<uint64_t, uint64_t, hash_func>>(); }
-        { bench_IterateIntegers<emhash6::HashMap<uint64_t, uint64_t, hash_func>>(); }
-        { bench_IterateIntegers<ankerl::unordered_dense::map<uint64_t, uint64_t, hash_func>>(); }
-        { bench_IterateIntegers<emilib::HashMap<uint64_t, uint64_t, hash_func>>(); }
-        { bench_IterateIntegers<emilib1m::HashMap<uint64_t, uint64_t, hash_func>>(); }
-        { bench_IterateIntegers<emilib3::HashMap<uint64_t, uint64_t, hash_func>>(); }
-        { bench_IterateIntegers<emilib2::HashMap<uint64_t, uint64_t, hash_func>>(); }
-        { bench_IterateIntegers<emilib4::HashMap<uint64_t, uint64_t, hash_func>>(); }
-
-#if HAVE_BOOST
-        { bench_IterateIntegers<boost::unordered_flat_map<uint64_t, uint64_t, hash_func>>(); }
-#endif
-
-#if HAVE_INDIVI
-        { bench_IterateIntegers<indivi::flat_umap<uint64_t, uint64_t, hash_func>>(); }
-        { bench_IterateIntegers<indivi::flat_wmap<uint64_t, uint64_t, hash_func>>(); }
-#endif
-
-#if ABSL_HMAP
-        { bench_IterateIntegers<absl::flat_hash_map<uint64_t, uint64_t, hash_func>>(); }
-#endif
+    for (int n = 1; n <= MB_CASE_COUNT; ++n) {
+        if (sflags <= n && eflags >= n)
+            run_case(n);
     }
-
-    flush_case_results(1, "bench_IterateIntegers");
-
-    if (sflags <= 2 && eflags >= 2) {
-        using hash_func = default_hash<std::string>;
-        puts("\nbench_randomFindString:");
-
-        { bench_randomFindString<ankerl::unordered_dense::map<std::string, size_t, hash_func>>(); }
-        { bench_randomFindString<emhash8::HashMap<std::string, size_t, hash_func>>(); }
-        { bench_randomFindString<emhash9::HashMap<std::string, size_t, hash_func>>(); }
-        { bench_randomFindString<emhash6::HashMap<std::string, size_t, hash_func>>(); }
-        { bench_randomFindString<emhash5::HashMap<std::string, size_t, hash_func>>(); }
-        { bench_randomFindString<emhash7::HashMap<std::string, size_t, hash_func>>(); }
-
-        { bench_randomFindString<emilib3::HashMap<std::string, size_t, hash_func>>(); }
-        { bench_randomFindString<emilib2::HashMap<std::string, size_t, hash_func>>(); }
-        { bench_randomFindString<emilib4::HashMap<std::string, size_t, hash_func>>(); }
-        { bench_randomFindString<emilib::HashMap<std::string, size_t, hash_func>>(); }
-        { bench_randomFindString<emilib1m::HashMap<std::string, size_t, hash_func>>(); }
-
-#if HAVE_BOOST
-        { bench_randomFindString<boost::unordered_flat_map<std::string, size_t, hash_func>>(); }
-#endif
-
-#if HAVE_INDIVI
-        { bench_randomFindString<indivi::flat_umap<std::string, size_t, hash_func>>(); }
-        { bench_randomFindString<indivi::flat_wmap<std::string, size_t, hash_func>>(); }
-#endif
-
-#if ABSL_HMAP
-        { bench_randomFindString<absl::flat_hash_map<std::string, size_t, hash_func>>(); }
-#endif
-    }
-
-    flush_case_results(2, "bench_randomFindString");
-
-    if (sflags <= 3 && eflags >= 3) {
-        using hash_func = default_hash<std::string>;
-        puts("\nbench_randomEraseString:");
-
-        { bench_randomEraseString<emilib2::HashMap<std::string, int, hash_func>>(); }
-        { bench_randomEraseString<emilib::HashMap<std::string, int, hash_func>>(); }
-        { bench_randomEraseString<emilib1m::HashMap<std::string, int, hash_func>>(); }
-        { bench_randomEraseString<emilib3::HashMap<std::string, int, hash_func>>(); }
-        { bench_randomEraseString<emilib4::HashMap<std::string, int, hash_func>>(); }
-
-        { bench_randomEraseString<emhash8::HashMap<std::string, int, hash_func>>(); }
-        { bench_randomEraseString<emhash9::HashMap<std::string, int, hash_func>>(); }
-        { bench_randomEraseString<emhash7::HashMap<std::string, int, hash_func>>(); }
-        { bench_randomEraseString<emhash6::HashMap<std::string, int, hash_func>>(); }
-        { bench_randomEraseString<emhash5::HashMap<std::string, int, hash_func>>(); }
-
-        { bench_randomEraseString<ankerl::unordered_dense::map<std::string, int, hash_func>>(); }
-
-#if ABSL_HMAP
-        { bench_randomEraseString<absl::flat_hash_map<std::string, int, hash_func>>(); }
-#endif
-#if HAVE_BOOST
-        { bench_randomEraseString<boost::unordered_flat_map<std::string, int, hash_func>>(); }
-#endif
-
-#if HAVE_INDIVI
-        { bench_randomEraseString<indivi::flat_umap<std::string, int, hash_func>>(); }
-        { bench_randomEraseString<indivi::flat_wmap<std::string, int, hash_func>>(); }
-#endif
-    }
-
-    flush_case_results(3, "bench_randomEraseString");
-
-    if (sflags <= 4 && eflags >= 4) {
-        using hash_func = default_hash<uint64_t>;
-        puts("\nbench_copy:");
-
-        { bench_copy<emhash6::HashMap<uint64_t, int, hash_func>>(); }
-        { bench_copy<emhash5::HashMap<uint64_t, int, hash_func>>(); }
-        { bench_copy<emhash7::HashMap<uint64_t, int, hash_func>>(); }
-        { bench_copy<emhash8::HashMap<uint64_t, int, hash_func>>(); }
-        { bench_copy<emhash9::HashMap<uint64_t, int, hash_func>>(); }
-
-        { bench_copy<ankerl::unordered_dense::map<uint64_t, int, hash_func>>(); }
-
-        { bench_copy<emilib::HashMap<uint64_t, int, hash_func>>(); }
-        { bench_copy<emilib1m::HashMap<uint64_t, int, hash_func>>(); }
-        { bench_copy<emilib2::HashMap<uint64_t, int, hash_func>>(); }
-        { bench_copy<emilib3::HashMap<uint64_t, int, hash_func>>(); }
-        { bench_copy<emilib4::HashMap<uint64_t, int, hash_func>>(); }
-
-#if ABSL_HMAP
-        { bench_copy<absl::flat_hash_map<uint64_t, int, hash_func>>(); }
-#endif
-#if HAVE_BOOST
-        { bench_copy<boost::unordered_flat_map<uint64_t, int, hash_func>>(); }
-#endif
-
-#if HAVE_INDIVI
-        { bench_copy<indivi::flat_umap<uint64_t, int, hash_func>>(); }
-        { bench_copy<indivi::flat_wmap<uint64_t, int, hash_func>>(); }
-#endif
-    }
-
-    flush_case_results(4, "bench_copy");
-
-    if (sflags <= 5 && eflags >= 5) {
-        // Same unified hash as every other case; the old per-case #if chain
-        // (with a dead STD_HASH branch) made this section incomparable.
-        using hash_func = default_hash<size_t>;
-
-        puts("\nbench_randomFind:");
-
-        // Fixed seed: the 6 workload sizes must not vary run to run, otherwise
-        // numbers are not reproducible or comparable.
-        MRNG rng(RND);
-        const size_t numInserts[] = {(size_t)rng() % 123 + 123,         (size_t)rng() % 1234 + 1234,
-                                     (size_t)rng() % 12345 + 12345,     (size_t)rng() % 123456 + 123456,
-                                     (size_t)rng() % 1234567 + 1234567, (size_t)rng() % 12345678 + 12345678};
-        constexpr size_t numFindsPerInsert[] = {800000, 50000, 5000, 200, 10, 2};
-
-        for (size_t i = 0; i < size_t(sizeof(numInserts) / sizeof(numInserts[0])); i++) {
-            { bench_randomFind<emilib3::HashMap<size_t, size_t, hash_func>>(numInserts[i], numFindsPerInsert[i]); }
-            { bench_randomFind<emilib::HashMap<size_t, size_t, hash_func>>(numInserts[i], numFindsPerInsert[i]); }
-            { bench_randomFind<emilib1m::HashMap<size_t, size_t, hash_func>>(numInserts[i], numFindsPerInsert[i]); }
-            { bench_randomFind<emilib2::HashMap<size_t, size_t, hash_func>>(numInserts[i], numFindsPerInsert[i]); }
-            { bench_randomFind<emilib4::HashMap<size_t, size_t, hash_func>>(numInserts[i], numFindsPerInsert[i]); }
-
-#if ABSL_HMAP
-            { bench_randomFind<absl::flat_hash_map<size_t, size_t, hash_func>>(numInserts[i], numFindsPerInsert[i]); }
-#endif
-#if HAVE_BOOST
-            { bench_randomFind<boost::unordered_flat_map<size_t, size_t, hash_func>>(numInserts[i], numFindsPerInsert[i]); }
-#endif
-
-#if HAVE_INDIVI
-            { bench_randomFind<indivi::flat_umap<size_t, size_t, hash_func>>(numInserts[i], numFindsPerInsert[i]); }
-            { bench_randomFind<indivi::flat_wmap<size_t, size_t, hash_func>>(numInserts[i], numFindsPerInsert[i]); }
-#endif
-
-            { bench_randomFind<ankerl::unordered_dense::map<size_t, size_t, hash_func>>(numInserts[i], numFindsPerInsert[i]); }
-            { bench_randomFind<emhash8::HashMap<size_t, size_t, hash_func>>(numInserts[i], numFindsPerInsert[i]); }
-            { bench_randomFind<emhash9::HashMap<size_t, size_t, hash_func>>(numInserts[i], numFindsPerInsert[i]); }
-            { bench_randomFind<emhash5::HashMap<size_t, size_t, hash_func>>(numInserts[i], numFindsPerInsert[i]); }
-            { bench_randomFind<emhash6::HashMap<size_t, size_t, hash_func>>(numInserts[i], numFindsPerInsert[i]); }
-            { bench_randomFind<emhash7::HashMap<size_t, size_t, hash_func>>(numInserts[i], numFindsPerInsert[i]); }
-            putchar('\n');
-        }
-    }
-
-    flush_case_results(5, "bench_randomFind");
-
-    if (sflags <= 6 && eflags >= 6) {
-        using hash_func = default_hash<int>;
-
-        puts("\nbench_insert:");
-
-#if ABSL_HMAP
-        { bench_insert<absl::flat_hash_map<int, int, hash_func>>(); }
-#endif
-        { bench_insert<emhash7::HashMap<int, int, hash_func>>(); }
-
-        { bench_insert<ankerl::unordered_dense::map<int, int, hash_func>>(); }
-
-        { bench_insert<emhash8::HashMap<int, int, hash_func>>(); }
-        { bench_insert<emhash9::HashMap<int, int, hash_func>>(); }
-        { bench_insert<emhash6::HashMap<int, int, hash_func>>(); }
-        { bench_insert<emhash5::HashMap<int, int, hash_func>>(); }
-
-        { bench_insert<emilib::HashMap<int, int, hash_func>>(); }
-        { bench_insert<emilib1m::HashMap<int, int, hash_func>>(); }
-#if HAVE_BOOST
-        { bench_insert<boost::unordered_flat_map<int, int, hash_func>>(); }
-#endif
-
-#if HAVE_INDIVI
-        { bench_insert<indivi::flat_umap<int, int, hash_func>>(); }
-        { bench_insert<indivi::flat_wmap<int, int, hash_func>>(); }
-#endif
-
-        { bench_insert<emilib2::HashMap<int, int, hash_func>>(); }
-        { bench_insert<emilib3::HashMap<int, int, hash_func>>(); }
-        { bench_insert<emilib4::HashMap<int, int, hash_func>>(); }
-    }
-
-    flush_case_results(6, "bench_insert");
-
-    if (sflags <= 7 && eflags >= 7) {
-        using hash_func = default_hash<uint64_t>;
-
-        puts("\nbench_randomInsertErase:");
-
-        { bench_randomInsertErase<emhash6::HashMap<uint64_t, int, hash_func>>(); }
-
-        { bench_randomInsertErase<emilib3::HashMap<uint64_t, int, hash_func>>(); }
-        { bench_randomInsertErase<emilib2::HashMap<uint64_t, int, hash_func>>(); }
-        { bench_randomInsertErase<emilib::HashMap<uint64_t, int, hash_func>>(); }
-        { bench_randomInsertErase<emilib1m::HashMap<uint64_t, int, hash_func>>(); }
-        { bench_randomInsertErase<emilib4::HashMap<uint64_t, int, hash_func>>(); }
-
-#if HAVE_BOOST
-        { bench_randomInsertErase<boost::unordered_flat_map<uint64_t, int, hash_func>>(); }
-#endif
-
-#if HAVE_INDIVI
-        { bench_randomInsertErase<indivi::flat_umap<uint64_t, int, hash_func>>(); }
-        { bench_randomInsertErase<indivi::flat_wmap<uint64_t, int, hash_func>>(); }
-#endif
-
-#if ABSL_HMAP
-        { bench_randomInsertErase<absl::flat_hash_map<uint64_t, int, hash_func>>(); }
-#endif
-        { bench_randomInsertErase<emhash8::HashMap<uint64_t, int, hash_func>>(); }
-        { bench_randomInsertErase<emhash9::HashMap<uint64_t, int, hash_func>>(); }
-        { bench_randomInsertErase<emhash5::HashMap<uint64_t, int, hash_func>>(); }
-        { bench_randomInsertErase<emhash7::HashMap<uint64_t, int, hash_func>>(); }
-        { bench_randomInsertErase<ankerl::unordered_dense::map<uint64_t, int, hash_func>>(); }
-    }
-
-    flush_case_results(7, "bench_randomInsertErase");
-
-    if (sflags <= 8 && eflags >= 8) {
-        using hash_func = default_hash<int>;
-
-        puts("\nbench_randomDistinct2:");
-
-        { bench_randomDistinct2<ankerl::unordered_dense::map<int, int, hash_func>>(); }
-
-        { bench_randomDistinct2<emhash8::HashMap<int, int, hash_func>>(); }
-        { bench_randomDistinct2<emhash9::HashMap<int, int, hash_func>>(); }
-        { bench_randomDistinct2<emhash6::HashMap<int, int, hash_func>>(); }
-        { bench_randomDistinct2<emhash5::HashMap<int, int, hash_func>>(); }
-        { bench_randomDistinct2<emhash7::HashMap<int, int, hash_func>>(); }
-
-        { bench_randomDistinct2<emilib::HashMap<int, int, hash_func>>(); }
-        { bench_randomDistinct2<emilib1m::HashMap<int, int, hash_func>>(); }
-        { bench_randomDistinct2<emilib2::HashMap<int, int, hash_func>>(); }
-        { bench_randomDistinct2<emilib3::HashMap<int, int, hash_func>>(); }
-        { bench_randomDistinct2<emilib4::HashMap<int, int, hash_func>>(); }
-
-#if HAVE_BOOST
-        { bench_randomDistinct2<boost::unordered_flat_map<int, int, hash_func>>(); }
-#endif
-
-#if HAVE_INDIVI
-        { bench_randomDistinct2<indivi::flat_umap<int, int, hash_func>>(); }
-        { bench_randomDistinct2<indivi::flat_wmap<int, int, hash_func>>(); }
-#endif
-
-#if ABSL_HMAP
-        { bench_randomDistinct2<absl::flat_hash_map<int, int, hash_func>>(); }
-#endif
-    }
-
-    flush_case_results(8, "bench_randomDistinct2");
-
-    if (sflags <= 9 && eflags >= 9) {
-        using hash_func = default_hash<uint64_t>;
-        puts("\nbench_knucleotide:");
-
-        { bench_knucleotide<ankerl::unordered_dense::map<uint64_t, uint32_t, hash_func>>(); }
-
-#if HAVE_BOOST
-        { bench_knucleotide<boost::unordered_flat_map<uint64_t, uint32_t, hash_func>>(); }
-#endif
-
-#if HAVE_INDIVI
-        { bench_knucleotide<indivi::flat_umap<uint64_t, uint32_t, hash_func>>(); }
-        { bench_knucleotide<indivi::flat_wmap<uint64_t, uint32_t, hash_func>>(); }
-#endif
-
-#if ABSL_HMAP
-        { bench_knucleotide<absl::flat_hash_map<uint64_t, uint32_t, hash_func>>(); }
-#endif
-
-        { bench_knucleotide<emhash6::HashMap<uint64_t, uint32_t, hash_func>>(); }
-        { bench_knucleotide<emhash5::HashMap<uint64_t, uint32_t, hash_func>>(); }
-        { bench_knucleotide<emhash7::HashMap<uint64_t, uint32_t, hash_func>>(); }
-        { bench_knucleotide<emhash8::HashMap<uint64_t, uint32_t, hash_func>>(); }
-        { bench_knucleotide<emhash9::HashMap<uint64_t, uint32_t, hash_func>>(); }
-
-        { bench_knucleotide<emilib::HashMap<uint64_t, uint32_t, hash_func>>(); }
-        { bench_knucleotide<emilib1m::HashMap<uint64_t, uint32_t, hash_func>>(); }
-        { bench_knucleotide<emilib2::HashMap<uint64_t, uint32_t, hash_func>>(); }
-        { bench_knucleotide<emilib3::HashMap<uint64_t, uint32_t, hash_func>>(); }
-        { bench_knucleotide<emilib4::HashMap<uint64_t, uint32_t, hash_func>>(); }
-    }
-
-    flush_case_results(9, "bench_knucleotide");
-
-    if (sflags <= 10 && eflags >= 10) {
-        using hash_func = default_hash<uint32_t>;
-        puts("\nbench_GameOfLife:");
-
-        { bench_GameOfLife<emhash6::HashMap<uint32_t, bool, hash_func>>(); }
-        { bench_GameOfLife<emhash5::HashMap<uint32_t, bool, hash_func>>(); }
-        { bench_GameOfLife<emhash7::HashMap<uint32_t, bool, hash_func>>(); }
-        { bench_GameOfLife<emhash8::HashMap<uint32_t, bool, hash_func>>(); }
-        { bench_GameOfLife<emhash9::HashMap<uint32_t, bool, hash_func>>(); }
-        { bench_GameOfLife<ankerl::unordered_dense::map<uint32_t, bool, hash_func>>(); }
-
-#if HAVE_BOOST
-        { bench_GameOfLife<boost::unordered_flat_map<uint32_t, bool, hash_func>>(); }
-#endif
-
-#if HAVE_INDIVI
-        { bench_GameOfLife<indivi::flat_umap<uint32_t, bool, hash_func>>(); }
-        { bench_GameOfLife<indivi::flat_wmap<uint32_t, bool, hash_func>>(); }
-#endif
-#if ABSL_HMAP
-        { bench_GameOfLife<absl::flat_hash_map<uint32_t, bool, hash_func>>(); }
-#endif
-
-        { bench_GameOfLife<emilib::HashMap<uint32_t, bool, hash_func>>(); }
-        { bench_GameOfLife<emilib1m::HashMap<uint32_t, bool, hash_func>>(); }
-        { bench_GameOfLife<emilib2::HashMap<uint32_t, bool, hash_func>>(); }
-        { bench_GameOfLife<emilib3::HashMap<uint32_t, bool, hash_func>>(); }
-        { bench_GameOfLife<emilib4::HashMap<uint32_t, bool, hash_func>>(); }
-    }
-
-    flush_case_results(10, "bench_GameOfLife");
-
-    if (sflags <= 11 && eflags >= 11) {
-        using hash_func = default_hash<int>;
-
-        puts("\nbench_AccidentallyQuadratic (10M int insert.copy.iterator):");
-
-        { bench_AccidentallyQuadratic<emhash6::HashMap<int, int, hash_func>, true>(); }
-        { bench_AccidentallyQuadratic<emhash7::HashMap<int, int, hash_func>, true>(); }
-        { bench_AccidentallyQuadratic<emhash5::HashMap<int, int, hash_func>, true>(); }
-        { bench_AccidentallyQuadratic<emhash8::HashMap<int, int, hash_func>, true>(); }
-        { bench_AccidentallyQuadratic<emhash9::HashMap<int, int, hash_func>, true>(); }
-        { bench_AccidentallyQuadratic<ankerl::unordered_dense::map<int, int, hash_func>>(); }
-
-#if HAVE_BOOST
-        { bench_AccidentallyQuadratic<boost::unordered_flat_map<int, int, hash_func>>(); }
-#endif
-
-#if HAVE_INDIVI
-        { bench_AccidentallyQuadratic<indivi::flat_umap<int, int, hash_func>>(); }
-        { bench_AccidentallyQuadratic<indivi::flat_wmap<int, int, hash_func>>(); }
-#endif
-
-#if ABSL_HMAP
-        { bench_AccidentallyQuadratic<absl::flat_hash_map<int, int, hash_func>>(); }
-#endif
-
-        { bench_AccidentallyQuadratic<emilib::HashMap<int, int, hash_func>>(); }
-        { bench_AccidentallyQuadratic<emilib1m::HashMap<int, int, hash_func>>(); }
-        { bench_AccidentallyQuadratic<emilib2::HashMap<int, int, hash_func>>(); }
-        { bench_AccidentallyQuadratic<emilib3::HashMap<int, int, hash_func>>(); }
-        { bench_AccidentallyQuadratic<emilib4::HashMap<int, int, hash_func>>(); }
-    }
-
-    flush_case_results(11, "bench_AccidentallyQuadratic");
-
-    if (sflags <= 12 && eflags >= 12) {
-        using hash_func = default_hash<int>;
-
-        puts("\nbench_InsertEraseContinue:");
-
-        { bench_InsertEraseContinue<emhash6::HashMap<int, int, hash_func>>(); }
-        { bench_InsertEraseContinue<emhash7::HashMap<int, int, hash_func>>(); }
-        { bench_InsertEraseContinue<emhash5::HashMap<int, int, hash_func>>(); }
-        { bench_InsertEraseContinue<emhash8::HashMap<int, int, hash_func>>(); }
-        { bench_InsertEraseContinue<emhash9::HashMap<int, int, hash_func>>(); }
-        { bench_InsertEraseContinue<ankerl::unordered_dense::map<int, int, hash_func>>(); }
-
-#if ABSL_HMAP
-//        { bench_InsertEraseContinue<absl::flat_hash_map<int, int, hash_func>>(); }
-#endif
-
-        { bench_InsertEraseContinue<emilib3::HashMap<int, int, hash_func>>(); }
-        { bench_InsertEraseContinue<emilib::HashMap<int, int, hash_func>>(); }
-        { bench_InsertEraseContinue<emilib1m::HashMap<int, int, hash_func>>(); }
-        { bench_InsertEraseContinue<emilib2::HashMap<int, int, hash_func>>(); }
-#if HAVE_BOOST
-//        { bench_InsertEraseContinue<boost::unordered_flat_map<int, int, hash_func>>(); }
-#endif
-    }
-
-    flush_case_results(12, "bench_InsertEraseContinue");
-
-    if (sflags <= 13 && eflags >= 13) {
-        using hash_func = default_hash<int64_t>;
-
-        puts("\nbench_InsertEraseBegin:");
-#if HAVE_BOOST
-        //{ bench_InsertEraseBegin<boost::unordered_flat_map<uint64_t, int, hash_func>>(); }
-#endif
-
-        { bench_InsertEraseBegin<emhash6::HashMap<int64_t, int, hash_func>>(); }
-        { bench_InsertEraseBegin<emhash7::HashMap<int64_t, int, hash_func>>(); }
-        { bench_InsertEraseBegin<emhash8::HashMap<int64_t, int, hash_func>>(); }
-        { bench_InsertEraseBegin<emhash9::HashMap<int64_t, int, hash_func>>(); }
-        { bench_InsertEraseBegin<ankerl::unordered_dense::map<int64_t, int, hash_func>>(); }
-
-#if HAVE_INDIVI
-        //{  bench_InsertEraseBegin<indivi::flat_umap <int64_t, int, hash_func>>(); }
-        //{ bench_InsertEraseBegin<indivi::flat_wmap<int64_t, int, hash_func>>(); }
-#endif
-
-        { bench_InsertEraseBegin<emilib2::HashMap<int64_t, int, hash_func>>(); }
-        { bench_InsertEraseBegin<emilib3::HashMap<int64_t, int, hash_func>>(); }
-        { bench_InsertEraseBegin<emilib::HashMap<int64_t, int, hash_func>>(); }
-        { bench_InsertEraseBegin<emilib1m::HashMap<int64_t, int, hash_func>>(); }
-    }
-
-    flush_case_results(13, "bench_InsertEraseBegin");
-
-    if (sflags <= 14 && eflags >= 14) {
-        using hash_func = default_hash<int>;
-
-        puts("\nbench_CreateInsert:");
-
-        { bench_CreateInsert<emhash6::HashMap<int, int, hash_func>>(); }
-        { bench_CreateInsert<emhash7::HashMap<int, int, hash_func>>(); }
-        { bench_CreateInsert<emhash8::HashMap<int, int, hash_func>>(); }
-        { bench_CreateInsert<emhash9::HashMap<int, int, hash_func>>(); }
-        { bench_CreateInsert<ankerl::unordered_dense::map<int, int, hash_func>>(); }
-
-#if HAVE_BOOST
-        { bench_CreateInsert<boost::unordered_flat_map<int, int, hash_func>>(); }
-#endif
-#if HAVE_INDIVI
-        { bench_CreateInsert<indivi::flat_umap<int, int, hash_func>>(); }
-        { bench_CreateInsert<indivi::flat_wmap<int, int, hash_func>>(); }
-#endif
-#if ABSL_HMAP
-        { bench_CreateInsert<absl::flat_hash_map<int, int, hash_func>>(); }
-#endif
-
-        { bench_CreateInsert<emilib2::HashMap<int, int, hash_func>>(); }
-        { bench_CreateInsert<emilib::HashMap<int, int, hash_func>>(); }
-        { bench_CreateInsert<emilib1m::HashMap<int, int, hash_func>>(); }
-        { bench_CreateInsert<emilib3::HashMap<int, int, hash_func>>(); }
-        { bench_CreateInsert<emilib4::HashMap<int, int, hash_func>>(); }
-
-        { bench_CreateInsert<emhash5::HashMap<int, int, hash_func>>(); }
-    }
-
-    flush_case_results(14, "bench_CreateInsert");
-
-    if (sflags <= 15 && eflags >= 15) {
-        using hash_func = default_hash<int>;
-
-        puts("\nbench_udb3:");
-
-        { bench_udb3<emhash6::HashMap<uint32_t, uint32_t, hash_func>>(); }
-        { bench_udb3<emhash7::HashMap<uint32_t, uint32_t, hash_func>>(); }
-        { bench_udb3<emhash8::HashMap<uint32_t, uint32_t, hash_func>>(); }
-        { bench_udb3<emhash9::HashMap<uint32_t, uint32_t, hash_func>>(); }
-
-        { bench_udb3<ankerl::unordered_dense::map<uint32_t, uint32_t, hash_func>>(); }
-
-#if HAVE_BOOST
-        { bench_udb3<boost::unordered_flat_map<uint32_t, uint32_t, hash_func>>(); }
-#endif
-
-#if HAVE_INDIVI
-        { bench_udb3<indivi::flat_umap<uint32_t, uint32_t, hash_func>>(); }
-        { bench_udb3<indivi::flat_wmap<uint32_t, uint32_t, hash_func>>(); }
-#endif
-
-#if ABSL_HMAP
-        { bench_udb3<absl::flat_hash_map<uint32_t, uint32_t, hash_func>>(); }
-#endif
-
-        { bench_udb3<emilib2::HashMap<uint32_t, uint32_t, hash_func>>(); }
-        { bench_udb3<emilib::HashMap<uint32_t, uint32_t, hash_func>>(); }
-        { bench_udb3<emilib1m::HashMap<uint32_t, uint32_t, hash_func>>(); }
-        { bench_udb3<emilib3::HashMap<uint32_t, uint32_t, hash_func>>(); }
-        { bench_udb3<emilib4::HashMap<uint32_t, uint32_t, hash_func>>(); }
-
-        { bench_udb3<emhash5::HashMap<uint32_t, uint32_t, hash_func>>(); }
-    }
-
-    flush_case_results(15, "bench_udb3");
-
     printf("\ntime %7.2f s\n", now2sec() - start);
 }
 
 static void checkSet(const std::string_view& map_name) {
+    const MapInfo* info = find_map_info(std::string(map_name).c_str());
+    if (!info || !info->compiled)
+        return; // unknown id or compiled out by MB_ONE_MAP
     if (show_name.count(map_name) == 1)
         show_name.erase(map_name);
     else
-        show_name.emplace(map_name, map_name);
+        show_name.emplace(map_name, info->display);
 }
 
-static const char* const cases[] = {
-    "bench_IterateIntegers",
-    "bench_randomFindString",
-    "bench_randomEraseString",
-    "bench_copy",
-    "bench_randomFind",
-    "bench_insert",
-    "bench_randomInsertErase",
-    "bench_randomDistinct2",
-    "bench_knucleotide",
-    "bench_GameOfLife",
-    "bench_AccidentallyQuadratic",
-    "bench_InsertEraseContinue",
-    "bench_InsertEraseBegin",
-    "bench_CreateInsert",
-    "bench_udb3",
-};
+// Case names now come from g_cases (the registry next to run_case), so the
+// startup list, -b/-e numbering and per-case CSV names cannot drift apart.
 
 #if 0
 #include <iostream>
@@ -2368,6 +2179,7 @@ static void aggregate_results() {
 int main(int argc, char* argv[]) {
     srand((unsigned int)time(0));
     printInfo(nullptr);
+    init_show_name();
 
     // Pin to one core (skip core 0, which also services IRQs): removes
     // migration and cache-invalidation noise from per-map comparisons.
@@ -2387,13 +2199,15 @@ int main(int argc, char* argv[]) {
 #endif
     }
 
-    puts("usage: ./mbench [2-9mptseabrjqfx]b[d]e[d] [--warmup=N] [--iter=N] [--format=csv|json|text] [--output=FILE] "
-         "[--output-dir=DIR] [--lf=N] [--no-reserve]");
+    puts("usage: ./mbench [2-9mptseabrjqfx]b[d]e[d] [--maps=a,b,c] [--warmup=N] [--iter=N] "
+         "[--format=csv|json|text] [--output=FILE] [--output-dir=DIR] [--lf=N] [--no-reserve]");
+    puts("       --maps=a,b,c run only these registry ids (see list below); default is the registry's enabled set");
+    puts("       -DMB_ONE_MAP=<id|index> at compile time instantiates one map only");
     puts("       --iter=N repeats the WHOLE suite N times and reports best/median/stddev per case");
     puts("       all cases are written to mbench_results.csv by default (--output=FILE to rename, --output= to disable)");
     puts("all test case:");
-    for (int i = 0; i < int(sizeof(cases) / sizeof(cases[0])); i++)
-        printf("    %2d %s\n", i + 1, cases[i]);
+    for (int i = 0; i < MB_CASE_COUNT; i++)
+        printf("    %2d %s\n", g_cases[i].number, g_cases[i].name);
     puts("-------------------------------------------------------------------------");
 
     int sflags = 1, eflags = 20;
@@ -2427,6 +2241,40 @@ int main(int argc, char* argv[]) {
                 g_config.enable_reserve = false;
             } else if (opt == "--no-warmup") {
                 g_config.warmup_iterations = 0;
+            } else if (opt.find("--maps=") == 0) {
+                // Replace the default-enabled set with an explicit id list.
+                // Unknown ids and maps compiled out by MB_ONE_MAP are reported.
+                show_name.clear();
+                g_explicit_map_ids.clear();
+                std::string list = opt.substr(7);
+                size_t start = 0;
+                while (start <= list.size()) {
+                    size_t comma = list.find(',', start);
+                    std::string id = list.substr(start, comma == std::string::npos ? std::string::npos
+                                                                                    : comma - start);
+                    if (!id.empty()) {
+                        const MapInfo* m = find_map_info(id.c_str());
+                        if (!m) {
+                            fprintf(stderr, "!! unknown map id '%s' (see --list-maps)\n", id.c_str());
+                        } else if (!m->compiled) {
+                            fprintf(stderr, "!! map '%s' was compiled out (MB_ONE_MAP=%s)\n", id.c_str(),
+                                    MB_ONE_MAP_S);
+                        } else {
+                            show_name.emplace(m->id, m->display);
+                            g_explicit_map_ids.insert(m->id);
+                        }
+                    }
+                    if (comma == std::string::npos)
+                        break;
+                    start = comma + 1;
+                }
+            } else if (opt == "--list-maps") {
+                puts("registry maps (* = enabled by default, c = compiled in):");
+                for (const auto& m : g_map_info) {
+                    printf("  %2d %-10s %-20s %s%s\n", int(&m - g_map_info), m.id, m.display,
+                           m.enabled_default ? "*" : " ", m.compiled ? "c" : "-");
+                }
+                return 0;
             }
             continue;
         }

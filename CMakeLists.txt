@@ -94,7 +94,7 @@ install(FILES
 
 if(WITH_BENCHMARKS)
     find_package(Threads REQUIRED)
-    find_package(OpenMP REQUIRED COMPONENTS CXX)
+    find_package(OpenMP QUIET COMPONENTS CXX)
 
     set(BENCH_INCLUDES ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/thirdparty ${PROJECT_SOURCE_DIR}/bench)
     set(BENCH_DEFS -DHAVE_BOOST=1 -DABSL_HMAP=1 -DEMH_PSL=16)
@@ -138,6 +138,10 @@ if(WITH_BENCHMARKS)
     emhash_add_bench(cbench  comprehensive_bench.cpp)
     emhash_add_bench(bs      bstring.cpp)
     emhash_add_bench(bi      buint64.cpp)
+    emhash_add_bench(jbench  hash_join2.cpp)
+    if(OpenMP_CXX_FOUND)
+        target_link_libraries(jbench PRIVATE OpenMP::OpenMP_CXX)
+    endif()
 
     # Canonical, reproducible benchmark harness + paired A/B comparison runner.
     # Self-contained target; see bench/framework/README.md.

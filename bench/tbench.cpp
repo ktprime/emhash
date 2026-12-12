@@ -4,6 +4,7 @@
 #include "ska/flat_hash_map.hpp"
 #include "martin/robin_hood.h"
 #include "phmap/phmap.h"
+#include "emhash/hash_table9.hpp"
 #include "emhash/hash_table7.hpp"
 #include "emhash/hash_table6.hpp"
 #include "emhash/hash_table5.hpp"
@@ -237,6 +238,7 @@ int main(int argc, const char* argv[])
     hash_table_test<tsl::robin_map<ktype, vtype, QintHasher>>("tsl_robin_map");
 
     hash_table_test<emhash5::HashMap<ktype, vtype, QintHasher>>("emhash5");
+    hash_table_test<emhash9::HashMap<ktype, vtype, QintHasher>>("emhash9");
     hash_table_test<emhash6::HashMap<ktype, vtype, QintHasher>>("emhash6");
     hash_table_test<emhash7::HashMap<ktype, vtype, QintHasher>>("emhash7");
     hash_table_test<emhash8::HashMap<ktype, vtype, QintHasher>>("emhash8");

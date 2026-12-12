@@ -10,6 +10,7 @@
 #include "martin/robin_hood.h"
 #include "martin/unordered_dense.h"
 #include "phmap/phmap.h"
+#include "emhash/hash_table9.hpp"
 #include "emhash/hash_table7.hpp"
 #include "emhash/hash_table6.hpp"
 #include "emhash/hash_table5.hpp"
@@ -317,6 +318,7 @@ template<class K, class V> using std_unordered_map =
     std::unordered_map<K, V, BintHasher, allocator_for<K, V>>;
 
 template<class K, class V> using emhash_map5 = emhash5::HashMap<K, V, BintHasher>;
+template<class K, class V> using emhash_map9 = emhash9::HashMap<K, V, BintHasher>;
 template<class K, class V> using emhash_map6 = emhash6::HashMap<K, V, BintHasher>;
 template<class K, class V> using emhash_map7 = emhash7::HashMap<K, V, BintHasher>;
 template<class K, class V> using emhash_map8 = emhash8::HashMap<K, V, BintHasher>;
@@ -352,6 +354,7 @@ int main(int argc, const char* argv[])
     printf("N = %d, Loops = %d\n", N, K);
 
     test<emhash_map5> ("emhash_map5" );
+    test<emhash_map9>("emhash_map9");
     test<emhash_map6>("emhash_map6");
     test<boost_unordered_flat_map>( "boost::unordered_flat_map" );
     test<indivi_umap>( "indivi_umap" );

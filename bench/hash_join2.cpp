@@ -10,6 +10,7 @@
 #include "martin/unordered_dense.h"
 #include "phmap/phmap.h"
 #include "rigtorp/rigtorp.hpp"
+#include "emhash/hash_table9.hpp"
 #include "emhash/hash_table7.hpp"
 #include "emhash/hash_table6.hpp"
 #include "emhash/hash_table5.hpp"
@@ -19,7 +20,11 @@
 #include "emilib/emihmap1.hpp"
 #include <iomanip>
 #include <chrono>
+#if defined(_OPENMP)
 #include <omp.h>
+#else
+inline int omp_get_thread_num() { return 0; }
+#endif
 
 #if CK_HMAP
 #include "util.h"
@@ -116,7 +121,9 @@ template<template<class...> class Map>  void test_loops(char const* label)
     auto t1 = std::chrono::steady_clock::now();
 
     size_t ans = 0;
+#if defined(_OPENMP)
     #pragma omp parallel for num_threads(THREADS) reduction(+:ans)
+#endif
     for (int i = 0; i < (int)indices2.size(); i++)
         ans += map.count(indices2[i]);
 
@@ -150,9 +157,15 @@ template<template<class...> class Map>  void test_block( char const* label )
         arr1[v % hash_map_size].emplace_back(v);
     }
   #else
+#if defined(_OPENMP)
     constexpr uint32_t arr_threads = 5;
+#else
+    constexpr uint32_t arr_threads = 1;
+#endif
     const uint32_t arr_blocks = hash_map_size / arr_threads + 1;
+#if defined(_OPENMP)
     #pragma omp parallel num_threads(arr_threads)
+#endif
     {
         const uint32_t thread_id = omp_get_thread_num();
         for (int i = 0; i < (int)indices1.size(); i++) {
@@ -166,7 +179,9 @@ template<template<class...> class Map>  void test_block( char const* label )
 
     //auto t3 = std::chrono::steady_clock::now(); printf("init arr1 time use = %zd\n",  (t3 - t0) / 1ms);
 
+#if defined(_OPENMP)
     #pragma omp parallel for num_threads(THREADS)
+#endif
     for (int i = 0; i < (int)hash_map_size; i++) {
         auto& mapi = map[i];
         mapi.reserve(arr1[i].size());
@@ -211,9 +226,13 @@ template<template<class...> class Map>  void test_block( char const* label )
             ans += mapi.count(bv[i]);
     }
 #elif 1
+#if defined(_OPENMP)
     #pragma omp parallel reduction(+:ans)
+#endif
     {
+#if defined(_OPENMP)
         #pragma omp for
+#endif
         for (int i = 0; i < (int)indices2.size(); i++) {
             const auto v = indices2[i];
             ans += map[v % hash_map_size].count(v);
@@ -243,7 +262,9 @@ template<template<class...> class Map>  void test_block( char const* label )
     for (const auto v:indices2)
         arr1[v % hash_map_size].emplace_back(v); //keep row id
 
+#if defined(_OPENMP)
     #pragma omp parallel for num_threads(THREADS) reduction(+:ans)
+#endif
     for (int i = 0; i < hash_map_size; i++) {
         auto& mapi = map[i];
         auto ansi = 0;
@@ -336,6 +357,7 @@ template<class K, class V> using invidi_wmap = indivi::flat_wmap<K, V, BintHashe
 template<class K, class V> using std_unordered_map = std::unordered_map<K, V, BintHasher>;
 
 template<class K, class V> using emhash_map5 = emhash5::HashMap<K, V, BintHasher>;
+template<class K, class V> using emhash_map9 = emhash9::HashMap<K, V, BintHasher>;
 template<class K, class V> using emhash_map6 = emhash6::HashMap<K, V, BintHasher>;
 template<class K, class V> using emhash_map7 = emhash7::HashMap<K, V, BintHasher>;
 template<class K, class V> using emhash_map8 = emhash8::HashMap<K, V, BintHasher>;
@@ -394,6 +416,9 @@ int main(int argc, const char* argv[])
     test_block<emhash_map5>("emhash_map5");
     //test_block2<emhash_map5> ("emhash_map5");
 #if 1
+    test_loops<emhash_map9>("emhash_map9");
+    test_block<emhash_map9>("emhash_map9");
+
     test_loops<emhash_map6>("emhash_map6");
     test_block<emhash_map6>("emhash_map6");
     test_block3<emhash_map6>("emhash_map6");

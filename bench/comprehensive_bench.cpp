@@ -27,6 +27,7 @@
 #include "emhash/hash_table6.hpp"
 #include "emhash/hash_table7.hpp"
 #include "emhash/hash_table8.hpp"
+#include "emhash/hash_table9.hpp"
 
 #include "emilib/emihmap1.hpp"
 #include "emilib/emihmap2.hpp"
@@ -661,7 +662,8 @@ static TestResult test_small_map(const std::vector<int>& /* unused */) {
         do { TestResult r = TEST_FUNC<emhash6::HashMap<int, int>>(KEYS); r.hash_map_name = "emhash6"; bench_result.results.push_back(r); } while(0); \
         do { TestResult r = TEST_FUNC<emhash7::HashMap<int, int>>(KEYS); r.hash_map_name = "emhash7"; bench_result.results.push_back(r); } while(0); \
         do { TestResult r = TEST_FUNC<emhash8::HashMap<int, int>>(KEYS); r.hash_map_name = "emhash8"; bench_result.results.push_back(r); } while(0); \
-        do { TestResult r = TEST_FUNC<emilib::HashMap<int, int>>(KEYS); r.hash_map_name = "emilib1"; bench_result.results.push_back(r); } while(0); \
+        do { TestResult r = TEST_FUNC<emhash9::HashMap<int, int>>(KEYS); r.hash_map_name = "emhash9"; bench_result.results.push_back(r); } while(0); \
+        do { TestResult r = TEST_FUNC<emilib::HashMap<int, int>>(KEYS); r.hash_map_name = "emilib1";  bench_result.results.push_back(r); } while(0); \
         do { TestResult r = TEST_FUNC<emilib2::HashMap<int, int>>(KEYS); r.hash_map_name = "emilib2"; bench_result.results.push_back(r); } while(0); \
         do { TestResult r = TEST_FUNC<emilib3::HashMap<int, int>>(KEYS); r.hash_map_name = "emilib3"; bench_result.results.push_back(r); } while(0); \
         do { TestResult r = TEST_FUNC<emilib4::HashMap<int, int>>(KEYS); r.hash_map_name = "emilib4"; bench_result.results.push_back(r); } while(0); \
@@ -977,3 +979,4 @@ int main(int argc, char* argv[]) {
 
     return 0;
 }
+

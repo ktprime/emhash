@@ -25,7 +25,7 @@ Built via `cmake -B build -DWITH_BENCHMARKS=ON`:
 | `fbench`      | fbench.cpp                 | Find-focused benchmarks              |
 | `hbench`      | hbench.cpp                 | Hash function comparison             |
 | `zbench`      | zhash_bench.cc             | zhashmap comparison                  |
-| `jbench`      | hash_join2.cpp             | Hash join (OpenMP parallel)          |
+| `jbench`      | hash_join2.cpp             | Hash join (OpenMP when available; serial fallback) |
 
 The `bench/framework/` subdirectory additionally provides `emhash_bench` — a
 zero-dependency, reproducible single-workload harness with a paired A/B runner
@@ -34,9 +34,11 @@ and methodology details.
 
 ## mbench (`martin_bench.cpp`)
 
-15 workload cases modeled on Martin Ankerl's unordered_map benchmark. Each case
-function takes the hash map type as a template parameter, so adding a table means
-adding one `{ bench_x<Map>(); }` call.
+15 workload cases modeled on Martin Ankerl's unordered_map benchmark. Cases and
+maps are registered in two tables at the top of `martin_bench.cpp`
+(`MB_MAP_LIST` and `g_cases`); the dispatcher instantiates every enabled
+`bench_x<Map>` once, so adding a table is one X-macro line and adding a case is
+one wrapper plus one `run_case` entry.
 
 ```bash
 ./mbench                      # all cases
@@ -44,11 +46,16 @@ adding one `{ bench_x<Map>(); }` call.
 ./mbench --iter=3             # repeat the suite 3x, report best/median/stddev
 ./mbench --lf=8               # max_load_factor 0.8 (tenths)
 ./mbench -56x1                # also enable emhash5/6, emilib1, emilib1m
+./mbench --maps=emhash9,boost # only these registry ids
+./mbench --list-maps          # print ids, default state and compile state
+make mb ONE=emhash9           # single-map binary (or -DMB_ONE_MAP=emhash9)
 ```
 
 | Option | Meaning |
 |---|---|
 | `-b<n>e<m>` | run cases n..m (1-15; the list is printed at startup) |
+| `--maps=a,b` | run only these registry ids (replaces the default set) |
+| `--list-maps` | print registry ids and whether each is enabled/compiled |
 | `--iter=N` | repeat the suite N times and aggregate |
 | `--warmup=N` | warm-up iterations before timing |
 | `--lf=N` | max load factor N/10 |
@@ -56,6 +63,11 @@ adding one `{ bench_x<Map>(); }` call.
 | `--format=csv\|json` | format of the results file |
 | `--output=FILE` | results file (default `mbench_results.csv`; empty disables it) |
 | `--output-dir=DIR` | additionally append one CSV per case: `DIR/<NN>_<case>.csv` |
+
+`MB_ONE_MAP=<id|index>` (Makefile `ONE=`, CMake `-DMB_ONE_MAP=...`) discards
+all other maps at compile time via `if constexpr`, so their benchmark templates
+are never instantiated. This cuts compile/LTO time and binary size for
+one-map-per-run A/B comparisons; the index is the `--list-maps` row number.
 
 Every run writes all cases to `mbench_results.csv` (CSV in the default text
 mode, JSON with `--format=json`), with columns

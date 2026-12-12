@@ -104,6 +104,13 @@ ifneq ($(MF),)
 CXXFLAGS += $(MF)
 endif
 
+# Single-map binary: make mb ONE=emhash9 (or ONE=4, its registry index).
+# Other maps are discarded at compile time, drastically reducing template
+# instantiation and LTO time.  Use LIST=1 to print the registry ids.
+ifneq ($(ONE),)
+CXXFLAGS += -DMB_ONE_MAP=$(ONE)
+endif
+
 CXXFLAGS += -flto=auto  -Wall # -static -static-libstdc++?
 
 # Core benchmarks: ebench/mbench (full suites), cbench (scenario bench),

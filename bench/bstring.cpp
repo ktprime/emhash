@@ -22,6 +22,7 @@
 #include "martin/robin_hood.h"
 #include "martin/unordered_dense.h"
 
+#include "../include/emhash/hash_table9.hpp"
 #include "../include/emhash/hash_table8.hpp"
 #include "../include/emhash/hash_table7.hpp"
 #include "../include/emhash/hash_table5.hpp"
@@ -305,6 +306,7 @@ template<class K, class V> using std_unordered_map =
 template<class K, class V> using boost_unordered_flat_map =
     boost::unordered_flat_map<K, V, BstrHasher, std::equal_to<K>>;
 
+template<class K, class V> using emhash_map9 = emhash9::HashMap<K, V, BstrHasher>;
 template<class K, class V> using emhash_map8 = emhash8::HashMap<K, V, BstrHasher>;
 template<class K, class V> using emhash_map7 = emhash7::HashMap<K, V, BstrHasher>;
 template<class K, class V> using emhash_map5 = emhash5::HashMap<K, V, BstrHasher>;
@@ -448,6 +450,7 @@ int main(int argc, const char* argv[])
     test<emilib2_map> ("emilib2_map" );
 
     test<emhash_map5>( "emhash5::hash_map" );
+    test<emhash_map9>( "emhash9::hash_map" );
     test<emhash_map7>( "emhash7::hash_map" );
     test<emhash_map8>( "emhash8::hash_map" );
     test<martin_dense>("martin::dense_hash_map" );

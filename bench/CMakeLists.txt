@@ -14,6 +14,14 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 add_executable(mbench martin_bench.cpp)
 
+# Optional single-map build: cmake -DMB_ONE_MAP=emhash9 ...
+# Keeps only that map's template instantiations (also accepts its numeric
+# registry index).  Useful for fast iteration and one-map-per-binary A/B runs.
+set(MB_ONE_MAP "" CACHE STRING "Compile only this map id/index (empty = all)")
+if(MB_ONE_MAP)
+    target_compile_definitions(mbench PRIVATE MB_ONE_MAP=${MB_ONE_MAP})
+endif()
+
 target_include_directories(mbench PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../include
     ${CMAKE_CURRENT_SOURCE_DIR}/../thirdparty

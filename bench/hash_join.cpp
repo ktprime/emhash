@@ -11,6 +11,7 @@
 #include "martin/unordered_dense.h"
 #include "phmap/phmap.h"
 #include "rigtorp/rigtorp.hpp"
+#include "emhash/hash_table9.hpp"
 #include "emhash/hash_table7.hpp"
 #include "emhash/hash_table6.hpp"
 #include "emhash/hash_table5.hpp"
@@ -177,6 +178,7 @@ template<class K, class V> using invidi_wmap = indivi::flat_wmap<K, V, BintHashe
 template<class K, class V> using std_unordered_map = std::unordered_map<K, V, BintHasher>;
 
 template<class K, class V> using emhash_map5 = emhash5::HashMap<K, V, BintHasher>;
+template<class K, class V> using emhash_map9 = emhash9::HashMap<K, V, BintHasher>;
 template<class K, class V> using emhash_map6 = emhash6::HashMap<K, V, BintHasher>;
 template<class K, class V> using emhash_map7 = emhash7::HashMap<K, V, BintHasher>;
 template<class K, class V> using emhash_map8 = emhash8::HashMap<K, V, BintHasher>;
@@ -239,6 +241,8 @@ int main(int argc, const char* argv[])
     test_loops<emilib_map3>("emilib_map3"); test_block<emilib_map3>("emilib_map3");
 
     test_loops<emhash_map5> ("emhash_map5"); test_block<emhash_map5>("emhash_map5");
+
+    test_loops<emhash_map9>("emhash_map9"); test_block<emhash_map9>("emhash_map9");
 
     test_loops<emhash_map6>("emhash_map6"); test_block<emhash_map6>("emhash_map6");
 
