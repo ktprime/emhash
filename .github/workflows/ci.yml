@@ -35,6 +35,10 @@ jobs:
         run: python3 scripts/check_ci_registration.py
       - name: Check version consistency
         run: python3 scripts/check_version.py
+      # dist/emhash.hpp silently shipped without emhash9 until 1.4.1 because a
+      # header existed in include/ but was absent from amalgamate.sh's HEADERS.
+      - name: Check amalgamation (dist/emhash.hpp)
+        run: bash scripts/check_amalgamation.sh
 
   # ==========================================================================
   # Core build + test (ubuntu g++/clang, macOS clang).
