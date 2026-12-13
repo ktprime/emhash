@@ -65,8 +65,8 @@ install(TARGETS emhash
 )
 
 # Install headers preserving directory structure (emhash/ and emilib/).
-# sse2neon.h is installed too: emilib's aarch64 branch includes it, so leaving
-# it out breaks <emilib/...> for installed packages on Apple Silicon / arm64.
+# emilib's aarch64 branch includes emilib/sse2neon_min.h, so the emilib/ tree
+# must be installed intact for Apple Silicon / arm64 packages.
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 
 install(EXPORT emhash-targets

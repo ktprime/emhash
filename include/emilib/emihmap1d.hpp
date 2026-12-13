@@ -34,7 +34,7 @@
     defined(_M_X64)
 #include <x86intrin.h>
 #elif defined(__ARM_ARCH__) || defined(__aarch64__) || defined(__arm__)
-#include "sse2neon.h"
+#include "sse2neon_min.h"
 #endif
 
 // emihset3.hpp keys its SIMD block off EMILIB3_SIMD_DEFINED (defined by
