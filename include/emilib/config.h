@@ -63,7 +63,7 @@
 #include <x86intrin.h>
 #elif defined(__ARM_ARCH__) || defined(__aarch64__) || defined(__arm__)
 // Trimmed SSE2 shim: emilib only uses a handful of 8/32-bit intrinsics, so the
-// full upstream include/sse2neon.h is not needed here.
+// full upstream SSE2NEON header is not needed here.
 #include "sse2neon_min.h"
 #endif
 

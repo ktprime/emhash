@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `emhash3::HashSet`: bucket metadata was stored in a never-constructed `std::pair<KeyT, size_type>`, so GCC's lifetime DSE (`-O1` and above) discarded the metadata stores and every string-key lookup/erase missed. Buckets now keep the key in aligned raw storage that is constructed only while the slot is live. `rehash()` was rebuilt as a single placement pass (the old two-pass scheme parked deferred buckets in the metadata of buckets not yet visited), and `insert_unique()` now uses an empty main slot before falling back to the collision area.
+
+### Added
+- `tests/unit/test_lru.cpp`: CRUD, iteration, copy/move, capacity eviction and TTL expiry for `lru_size.hpp`/`lru_time.hpp`, registered in `.github/test-list.sh` and the nightly coverage report
+- `emhash3::HashSet` joined the shared integer and string set test matrices, including `insert_unique`
+
 ## [1.4.1] - 2026-12-12
 
 ### Fixed

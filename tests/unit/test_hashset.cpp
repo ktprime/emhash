@@ -1,5 +1,5 @@
 // unit/test_hashset.cpp
-// HashSet API coverage for all 5 set implementations (emhash2/4/8 + emihset2/3).
+// HashSet API coverage for all 6 set implementations (emhash2/3/4/8 + emihset2/3).
 // Covers: insert/find/erase/_erase/contains/count, iteration, copy/move, reserve/clear,
 //         range ctor, insert range, insert_unique, merge, erase_if, shrink_to_fit.
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
@@ -56,9 +56,9 @@ TEST_CASE_TEMPLATE("set erase by key and iterator", Set, AllIntSets) {
     CHECK(s.size() == 8);
 }
 
-// _erase: void-returning fast erase by iterator (all 5 sets; the raw-bucket
-// form _erase(size_t) is private — pinned by test_api_contract.cpp)
-TEST_CASE_TEMPLATE("set _erase fast void erase by iterator", Set, AllIntSets) {
+// _erase: void-returning fast erase by iterator (all sets except emhash3; the
+// raw-bucket form _erase(size_t) is private — pinned by test_api_contract.cpp)
+TEST_CASE_TEMPLATE("set _erase fast void erase by iterator", Set, ExtendedIntSets) {
     Set s;
     for (int i = 0; i < 20; ++i)
         s.insert(i);
@@ -243,7 +243,7 @@ TEST_CASE_TEMPLATE("set insert_unique", Set, AllIntSets) {
     CHECK(s.contains(4));
 }
 
-TEST_CASE_TEMPLATE("set merge", Set, AllIntSets) {
+TEST_CASE_TEMPLATE("set merge", Set, ExtendedIntSets) {
     Set a;
     Set b;
     for (int i = 0; i < 20; ++i)
@@ -258,7 +258,7 @@ TEST_CASE_TEMPLATE("set merge", Set, AllIntSets) {
         CHECK(a.contains(i));
 }
 
-TEST_CASE_TEMPLATE("set merge empty dst", Set, AllIntSets) {
+TEST_CASE_TEMPLATE("set merge empty dst", Set, ExtendedIntSets) {
     // Coverage: merge on empty set triggers *this = std::move(rhs)
     Set a; // empty
     Set b;
@@ -287,7 +287,7 @@ TEST_CASE_TEMPLATE("set copy from empty", Set, AllIntSets) {
     CHECK(b.empty());
 }
 
-TEST_CASE_TEMPLATE("set erase_if", Set, AllIntSets) {
+TEST_CASE_TEMPLATE("set erase_if", Set, ExtendedIntSets) {
     Set s;
     for (int i = 0; i < 100; ++i)
         s.insert(i);
@@ -346,7 +346,7 @@ TEST_CASE_TEMPLATE("set try_get with string keys", Set, TryGetStringSets) {
     CHECK(p2 == nullptr);
 }
 
-TEST_CASE_TEMPLATE("set shrink_to_fit", Set, AllIntSets) {
+TEST_CASE_TEMPLATE("set shrink_to_fit", Set, ExtendedIntSets) {
     Set s;
     for (int i = 0; i < 1000; ++i)
         s.insert(i);

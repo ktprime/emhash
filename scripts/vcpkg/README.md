@@ -13,9 +13,9 @@ vcpkg install emhash --overlay-ports=/path/to/emhash/scripts/vcpkg
 
 | File | Purpose |
 |------|---------|
-| `vcpkg.json` | Port manifest (name, description, dependencies); version is filled from the source [VERSION](../../VERSION) file by `portfile.cmake` |
-| `vcpkg.json.in` | Manifest template with the `${EMHASH_VERSION}` placeholder (reference for registry submission) |
-| `portfile.cmake` | Build/install instructions for vcpkg |
+| `vcpkg.json` | Port manifest (name, version, dependencies); its `version` must match the root [VERSION](../../VERSION) file, enforced by `scripts/check_version.py` |
+| `vcpkg.json.in` | Manifest template with the `@EMHASH_VERSION@` placeholder; `portfile.cmake` renders it into the installed `share/emhash/vcpkg.json` so the packaged metadata reports the real version |
+| `portfile.cmake` | Build/install instructions for vcpkg (uses the vcpkg CMake helpers; examples/tests/benchmarks stay off) |
 
 ## Release checklist
 

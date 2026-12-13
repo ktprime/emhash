@@ -1,3 +1,7 @@
+# Overlay/template port, not yet submitted upstream. The version comes from
+# scripts/vcpkg/vcpkg.json (kept in sync with the root VERSION file by
+# scripts/check_version.py), and the sha512 below is a placeholder that must be
+# replaced with the real release tarball hash before the port can be used.
 vcpkg_from_github(
     OUT_SOURCE_PATH SOURCE_PATH
     REPO ktprime/emhash
@@ -19,6 +23,8 @@ vcpkg_cmake_configure(
     SOURCE_PATH "${SOURCE_PATH}"
     OPTIONS
         -DWITH_BENCHMARKS=OFF
+        -DWITH_EXAMPLES=OFF
+        -DWITH_TESTS=OFF
 )
 
 vcpkg_cmake_install()
@@ -32,5 +38,8 @@ endif()
 
 file(INSTALL "${SOURCE_PATH}/LICENSE" DESTINATION "${CURRENT_PACKAGES_DIR}/share/${PORT}" RENAME copyright)
 
+# Report the real package version in the installed copy of the manifest. The
+# source template uses @EMHASH_VERSION@; configure_file(@ONLY) substitutes it.
 file(READ "${SOURCE_PATH}/VERSION" EMHASH_VERSION)
-configure_file("${CMAKE_CURRENT_LIST_DIR}/vcpkg.json" "${CURRENT_PACKAGES_DIR}/share/${PORT}/vcpkg.json" @ONLY)
+string(STRIP "${EMHASH_VERSION}" EMHASH_VERSION)
+configure_file("${CMAKE_CURRENT_LIST_DIR}/vcpkg.json.in" "${CURRENT_PACKAGES_DIR}/share/${PORT}/vcpkg.json" @ONLY)

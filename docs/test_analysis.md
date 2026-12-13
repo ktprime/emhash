@@ -270,7 +270,7 @@ done
 lcov --capture --directory . --output-file coverage.info \
      --include '*/include/emhash/hash_*' \
      --include '*/include/emilib/*' \
-     --exclude '*/include/emilib/sse2neon.h'
+     --exclude '*/include/emilib/sse2neon_min.h'
 genhtml coverage.info --output-directory coverage_html --title "emhash coverage"
 lcov --list coverage.info
 ```
@@ -327,16 +327,20 @@ lcov --list coverage.info
 The following files are intentionally excluded from the coverage report
 (typically non-portable / platform-specific code):
 
-- `include/emilib/sse2neon.h` (ARM NEON → SSE2 shim)
+- `include/emilib/sse2neon_min.h` (ARM NEON → SSE2 shim)
 
-LRU headers (`lru_size.hpp`, `lru_time.hpp`) and `config.hpp` are header-only
-helpers and are not separately measured; they are exercised indirectly by the
-`test_string_key_leak` and `test_all_maps` runs.
+`config.hpp` is header-only glue and is exercised indirectly by every map test.
+The LRU caches (`lru_size.hpp`, `lru_time.hpp`) are measured through
+`tests/unit/test_lru.cpp`.
 
 ### 9.7 Improving Coverage
 
-1. **HashSet gaps**: add explicit unit tests for `hash_set3.hpp` (`merge`,
-   `extract`, `contains`) — currently below 60% line coverage.
+1. **emhash3 set**: int and string-key CRUD are covered by `test_hashset.cpp`
+   (`set3` is in `AllIntSets` and `AllStringSets`). `rehash()` was rebuilt: the
+   old two-pass scheme parked deferred buckets in live counters, and the
+   `std::pair<KeyT, size_type>` bucket array left non-trivial keys
+   unconstructed, so `-flifetime-dse` dropped metadata stores at `-O1` and
+   above.
 2. **Branches**: enable `-b` in CI to capture branch coverage (requires
    `genhtml --branch-coverage`).
 3. **EMH_HIGH_LOAD / EMH_SAVE_MEM / EMH_BITSET paths**: enable these macros

@@ -6,7 +6,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2021-2026 Huang Yuanbing & bailuzhou AT 163.com
 //
-// Swiss-table style hash map based on Boost.Unordered FOA design.
+// Swiss-table style hash map based on Boost.Unordered FOA design
+// (Boost Software License 1.0, https://www.boost.org/).
 // Key design choices ported from Boost:
 //   - group15: 15 slots + 1 overflow byte per group
 //   - High bits of hash for group positioning, low byte for in-group matching

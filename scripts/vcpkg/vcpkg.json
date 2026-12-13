@@ -1,6 +1,6 @@
 {
   "name": "emhash",
-  "version-string": "${EMHASH_VERSION}",
+  "version": "1.4.1",
   "port-version": 0,
   "description": "High-performance, memory-efficient C++ open addressing flat hash table",
   "homepage": "https://github.com/ktprime/emhash",

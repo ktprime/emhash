@@ -60,6 +60,7 @@
 #include <iterator>
 #include <algorithm>
 #include <memory>
+#include <new>
 
 #ifdef EMH_KEY
 #undef EMH_BUCKET
@@ -84,7 +85,7 @@
 #define EMH_CACHE_LINE_SIZE 64
 #endif
 
-#define EMH_KEY(p, n) p[n].first
+#define EMH_KEY(p, n) p[n].key()
 #define EMH_BUCKET(p, n) p[n].second
 
 namespace emhash3 {
@@ -118,7 +119,22 @@ public:
 
 private:
     using htype = HashSet<KeyT, HashT, EqT, AllocT>;
-    using PairT = std::pair<KeyT, size_type>;
+
+    // Bucket storage keeps the key outside the metadata object's lifetime: the
+    // key is constructed in place only while the bucket is live. With a
+    // std::pair<KeyT, size_type> bucket array the key of every empty bucket is
+    // never constructed, and optimizing compilers may treat writes to the
+    // metadata member as dead stores (-flifetime-dse), silently losing entries
+    // for non-trivial keys.
+    struct PairT {
+        size_type second;
+        union {
+            alignas(KeyT) unsigned char first[sizeof(KeyT)];
+        };
+
+        KeyT& key() { return *std::launder(reinterpret_cast<KeyT*>(first)); }
+        const KeyT& key() const { return *std::launder(reinterpret_cast<const KeyT*>(first)); }
+    };
 
     using PairAlloc = typename std::allocator_traits<AllocT>::template rebind_alloc<PairT>;
     using PairAllocTraits = std::allocator_traits<PairAlloc>;
@@ -224,6 +240,22 @@ public:
             PairAllocTraits::deallocate(_alloc, ptr, num_buckets);
     }
 
+    static void construct_key(PairT* pairs, size_type bucket, const KeyT& key) {
+        new (static_cast<void*>(pairs[bucket].first)) KeyT(key);
+    }
+
+    static void construct_key(PairT* pairs, size_type bucket, KeyT&& key) {
+        new (static_cast<void*>(pairs[bucket].first)) KeyT(std::move(key));
+    }
+
+    static void destroy_key(PairT* pairs, size_type bucket) { pairs[bucket].key().~KeyT(); }
+
+    // Start the (trivial) lifetime of every bucket before its metadata is written.
+    static void start_bucket_lifetimes(PairT* pairs, size_type count) {
+        for (size_type bucket = 0; bucket < count; ++bucket)
+            new (static_cast<void*>(pairs + bucket)) PairT;
+    }
+
     void init() {
         _colls_buckets = 0;
         _mains_buckets = 0;
@@ -276,14 +308,19 @@ public:
         _num_colls = other._num_colls;
         _num_mains = other._num_mains;
 
+        start_bucket_lifetimes(_pairs, static_cast<size_type>(_total_buckets + 2));
         if (std::is_trivially_copyable<KeyT>::value) {
             memcpy(static_cast<void*>(_pairs), other._pairs, _total_buckets * sizeof(PairT));
         } else {
             auto old_pairs = other._pairs;
             for (size_type bucket = 0; bucket < _total_buckets; bucket++) {
-                auto next_bucket = EMH_BUCKET(_pairs, bucket) = EMH_BUCKET(old_pairs, bucket);
-                if (next_bucket != INACTIVE)
-                    new (_pairs + bucket) PairT(old_pairs[bucket]);
+                const auto next_bucket = EMH_BUCKET(_pairs, bucket) = EMH_BUCKET(old_pairs, bucket);
+                if (next_bucket == INACTIVE)
+                    continue;
+                // Main buckets carry a live key only when their counter is odd.
+                if (bucket < _mains_buckets && next_bucket % 2 == 0)
+                    continue;
+                construct_key(_pairs, bucket, EMH_KEY(old_pairs, bucket));
             }
         }
         EMH_BUCKET(_pairs, _total_buckets) = 1;
@@ -568,11 +605,28 @@ public:
         auto& bucket_size = EMH_BUCKET(_pairs, main_bucket);
         if (bucket < _mains_buckets) {
             bucket_size += 1 + bucket_size % 2;
-            new (_pairs + bucket) PairT(key, bucket_size);
+            EMH_BUCKET(_pairs, bucket) = bucket_size;
+            construct_key(_pairs, bucket, key);
             _num_mains += 1;
         } else {
             bucket_size += 2;
-            new (_pairs + bucket) PairT(key, bucket);
+            EMH_BUCKET(_pairs, bucket) = bucket;
+            construct_key(_pairs, bucket, key);
+            _num_colls += 1;
+        }
+    }
+
+    void new_key(KeyT&& key, size_type bucket, size_type main_bucket) {
+        auto& bucket_size = EMH_BUCKET(_pairs, main_bucket);
+        if (bucket < _mains_buckets) {
+            bucket_size += 1 + bucket_size % 2;
+            EMH_BUCKET(_pairs, bucket) = bucket_size;
+            construct_key(_pairs, bucket, std::move(key));
+            _num_mains += 1;
+        } else {
+            bucket_size += 2;
+            EMH_BUCKET(_pairs, bucket) = bucket;
+            construct_key(_pairs, bucket, std::move(key));
             _num_colls += 1;
         }
     }
@@ -586,7 +640,7 @@ public:
 
         if (bucket_size == 0)
             bucket_size = INACTIVE;
-        _pairs[bucket].~PairT();
+        destroy_key(_pairs, bucket);
         EMH_BUCKET(_pairs, bucket) = INACTIVE;
     }
 
@@ -598,7 +652,7 @@ public:
 
         if (bucket_size == 0)
             bucket_size = INACTIVE;
-        _pairs[main_bucket].~PairT();
+        destroy_key(_pairs, main_bucket);
     }
 
     void insert(std::initializer_list<value_type> ilist) {
@@ -739,7 +793,7 @@ public:
         for (size_type bucket = _mains_buckets; bucket < _total_buckets && _num_colls > 0; ++bucket) {
             auto& next_bucket = EMH_BUCKET(_pairs, bucket);
             if (next_bucket != INACTIVE) {
-                _pairs[bucket].~PairT();
+                destroy_key(_pairs, bucket);
                 _num_colls -= 1;
                 next_bucket = INACTIVE;
             }
@@ -748,7 +802,7 @@ public:
         for (size_type bucket = 0; bucket < _mains_buckets && _num_mains > 0; ++bucket) {
             auto& next_bucket = EMH_BUCKET(_pairs, bucket);
             if (next_bucket != INACTIVE && next_bucket % 2 > 0) {
-                _pairs[bucket].~PairT();
+                destroy_key(_pairs, bucket);
                 _num_mains -= 1;
                 next_bucket = INACTIVE;
             }
@@ -789,21 +843,21 @@ public:
             throw std::length_error("emhash3::HashSet: too many elements");
 
         const auto num_buckets = static_cast<size_type>(buckets);
-        const auto main_bucket = num_buckets;
-        auto new_pairs = alloc_bucket(static_cast<size_type>(2ull + num_buckets + main_bucket));
+        auto new_pairs = alloc_bucket(static_cast<size_type>(2ull + num_buckets * 2));
         auto old_pairs = _pairs;
 
 #if EMH_REHASH_LOG
         const auto old_num_mains = _num_mains;
-        const auto old_num_colls = _num_colls;
-        const auto old_colls_buckets = _colls_buckets;
+#endif
+#ifndef NDEBUG
+        const auto old_size = size();
 #endif
 
         const auto old_main_buckets = _mains_buckets;
         const auto old_total_buckets = _total_buckets;
 
         _colls_buckets = num_buckets;
-        _mains_buckets = main_bucket;
+        _mains_buckets = num_buckets;
         _total_buckets = _colls_buckets + _mains_buckets;
 
         _main_mask = _mains_buckets - 1;
@@ -812,6 +866,7 @@ public:
         _num_mains = 0;
         _num_colls = 0;
 
+        start_bucket_lifetimes(_pairs, static_cast<size_type>(_total_buckets + 2));
         if (sizeof(PairT) <= EMH_CACHE_LINE_SIZE / 2)
             memset(static_cast<void*>(_pairs), static_cast<int>(static_cast<uint32_t>(-1u)),
                    _total_buckets * sizeof(_pairs[0]));
@@ -821,82 +876,40 @@ public:
         }
         EMH_BUCKET(_pairs, _total_buckets) = 1;
 
-        size_type collision = 0;
-        // set all main bucket first
+        // Move every live entry into the new table with the same placement rules
+        // as insert(). A main bucket with an even counter holds no key of its own
+        // (it only counts collision entries). The previous two-pass scheme parked
+        // deferred buckets in the .second field of old main buckets, which could
+        // overwrite the counters of buckets that had not been visited yet and
+        // silently drop entries with non-trivial keys.
         for (size_type src_bucket = 0; src_bucket < old_total_buckets; src_bucket++) {
-            auto bucket_size = EMH_BUCKET(old_pairs, src_bucket);
-            if (bucket_size == INACTIVE || (bucket_size % 2 == 0 && bucket_size < old_main_buckets))
+            const auto bucket_size = EMH_BUCKET(old_pairs, src_bucket);
+            if (bucket_size == INACTIVE || (src_bucket < old_main_buckets && bucket_size % 2 == 0))
                 continue;
 
-            auto& old_pair = old_pairs[src_bucket];
             auto& key = EMH_KEY(old_pairs, src_bucket);
-
             const auto new_main_bucket = hash_main_bucket(key);
-            auto& next_bucket = EMH_BUCKET(_pairs, new_main_bucket);
-            next_bucket += 2;
-
-            if (next_bucket == 1) {
-                new (_pairs + new_main_bucket) PairT(std::move(key), next_bucket);
-                old_pair.~PairT();
-                _num_mains++;
-            } else {
-                const auto bucket = hash_coll_bucket(key);
-                auto& next_bucket2 = EMH_BUCKET(_pairs, bucket);
-                if (next_bucket2 == INACTIVE) {
-                    new (_pairs + bucket) PairT(std::move(old_pair));
-                    old_pair.~PairT();
-                    next_bucket2 = static_cast<size_type>(bucket);
-                    _num_colls++;
-                } else {
-                    // move collision bucket to head for better cache performance
-                    EMH_BUCKET(old_pairs, collision++) = src_bucket;
-                }
-            }
-        }
-
-        _num_colls += collision;
-        // reset all collisions bucket
-        for (size_type colls = 0; colls < collision; colls++) {
-            const auto src_bucket = EMH_BUCKET(old_pairs, colls);
-            const auto new_main_bucket = hash_coll_bucket(EMH_KEY(old_pairs, src_bucket));
-            auto& old_pair = old_pairs[src_bucket];
-
-            auto next_bucket = EMH_BUCKET(_pairs, new_main_bucket);
-            // check current bucket_key is in main bucket or not
-            if (next_bucket != new_main_bucket)
-                next_bucket = find_last_bucket(next_bucket);
-            // find a new empty and link it to tail
-            auto new_bucket = EMH_BUCKET(_pairs, next_bucket) = find_empty_bucket(next_bucket);
-            new (_pairs + new_bucket) PairT(std::move(old_pair));
-            old_pair.~PairT();
-            EMH_BUCKET(_pairs, new_bucket) = new_bucket;
+            const auto bucket = find_unique_bucket(key);
+            new_key(std::move(key), bucket, new_main_bucket);
+            destroy_key(old_pairs, src_bucket);
         }
 
         dealloc_bucket(old_pairs, old_total_buckets > 0 ? 2 + old_total_buckets : 0);
 
+        assert(size() == old_size);
+
 #if EMH_REHASH_LOG
         if (_num_colls > 100000) {
-            auto mbucket = size() - collision;
             char buff[255] = {0};
-            snprintf(buff, sizeof(buff),
-                     "    _num_colls/main_factor/coll_factor/K/pack/collision = %u/%.2lf%%/%.2lf%%/%s/%zd/%.2lf%%",
+            snprintf(buff, sizeof(buff), "    _num_colls/main_factor/coll_factor/K/pack = %u/%.2lf%%/%.2lf%%/%s/%zd",
                      _num_colls, old_num_mains * 100.0 / old_main_buckets, 100.0 * _num_colls / _colls_buckets,
-                     typeid(KeyT).name(), sizeof(_pairs[0]), _num_colls * 100.0 / size());
+                     typeid(KeyT).name(), sizeof(_pairs[0]));
 #ifdef EMH_LOG
             static size_type ihashs = 0;
             EMH_LOG() << "|rhash_nums = " << ihashs++ << "|" << __FUNCTION__ << "|" << buff << std::endl;
 #else
             puts(buff);
 #endif
-        }
-#endif
-
-#if EMH_REHASH_LOG
-        auto diff = old_num_colls + old_num_mains - _num_colls - _num_mains;
-        if (diff != 0) {
-            printf("%d %d | %d %d diff = %ld\n", old_num_colls, old_num_mains, _num_colls, _num_mains,
-                   static_cast<long>(diff));
-            assert(diff == 0);
         }
 #endif
     }
@@ -1005,9 +1018,9 @@ private:
         const auto new_bucket = find_empty_bucket(next_bucket);
         const auto prev_bucket = find_prev_bucket(main_bucket, bucket);
         EMH_BUCKET(_pairs, prev_bucket) = new_bucket;
-        new (_pairs + new_bucket) PairT(std::move(_pairs[bucket]));
-        _pairs[bucket].~PairT();
         EMH_BUCKET(_pairs, new_bucket) = (next_bucket == bucket) ? new_bucket : next_bucket;
+        construct_key(_pairs, new_bucket, std::move(EMH_KEY(_pairs, bucket)));
+        destroy_key(_pairs, bucket);
         EMH_BUCKET(_pairs, bucket) = INACTIVE;
         return static_cast<size_type>(bucket);
     }
@@ -1112,15 +1125,21 @@ private:
     }
 
     size_type find_unique_bucket(const KeyT& key) {
+        const auto main_bucket = hash_main_bucket(key);
+        const auto main_size = EMH_BUCKET(_pairs, main_bucket);
+        // An even counter means the main slot holds no key (INACTIVE or erased).
+        if (main_size == INACTIVE || main_size % 2 == 0)
+            return main_bucket;
+
         const auto bucket = hash_coll_bucket(key);
         auto next_bucket = EMH_BUCKET(_pairs, bucket);
         if (next_bucket == INACTIVE)
             return static_cast<size_type>(bucket);
 
-        // check current bucket_key is in main bucket or not
-        const auto main_bucket = hash_coll_bucket(EMH_KEY(_pairs, bucket));
-        if (main_bucket != bucket)
-            return reset_coll_bucket(static_cast<size_type>(main_bucket), static_cast<size_type>(bucket));
+        // check current bucket_key is in the collision area's home bucket or not
+        const auto coll_main_bucket = hash_coll_bucket(EMH_KEY(_pairs, bucket));
+        if (coll_main_bucket != bucket)
+            return reset_coll_bucket(static_cast<size_type>(coll_main_bucket), static_cast<size_type>(bucket));
         else if (next_bucket != bucket)
             next_bucket = find_last_bucket(next_bucket);
 

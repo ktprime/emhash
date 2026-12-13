@@ -30,6 +30,9 @@
 // all 16 slots are usable (no in-group probe-bound byte) and the overflow bookkeeping lives
 // next to the states instead of in separate arrays.
 //
+// The 32B metadata layout is inspired by indivi::containers (MIT License); this header is
+// maintained in-tree and is not a vendored copy of that project.
+//
 //   states[16] | offsets[8] | cnt[8]
 //   offsets: 8 bytes, one per slot pair -- the search distance of
 //           the pair: how many groups a lookup for a key homed there must scan (1 = all

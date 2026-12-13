@@ -49,9 +49,9 @@ echo "all ${#headers[@]} listed headers are present in $OUTPUT"
 
 # The reverse direction: a public header may be added to include/ without being
 # added to the amalgamation (that is how hash_table9.hpp went missing).
-# Experimental variants and the SSE2 shim are deliberately left out.
+# Experimental variants are deliberately left out; the SSE2 shim is inlined into
+# the output instead of getting its own section, which is why it stays unlisted.
 UNLISTED_OK=(
-    "emhash/stats.hpp"
     "emilib/emihmap1d.hpp"
     "emilib/emihmap1m.hpp"
     "emilib/sse2neon_min.h"
@@ -79,6 +79,18 @@ if [ "${#uncovered[@]}" -ne 0 ]; then
     exit 1
 fi
 echo "no public header is left out of the amalgamation"
+
+# The output must not depend on a sibling file, and the ARM shim has to be
+# inlined: without it a NEON target cannot build the single header at all.
+if grep -q '#include "sse2neon_min\.h"' "$OUTPUT"; then
+    echo "error: $OUTPUT still includes sse2neon_min.h; the shim must be inlined" >&2
+    exit 1
+fi
+if ! grep -qF 'emilib/sse2neon_min.h (inlined for the single-header distribution)' "$OUTPUT"; then
+    echo "error: $OUTPUT is missing the inlined SSE2-to-NEON shim" >&2
+    exit 1
+fi
+echo "dist/emhash.hpp has no sibling-file dependency and carries the ARM shim"
 
 # The generated header must be self-sufficient: build and run one TU that
 # includes nothing but dist/emhash.hpp and instantiates every map it carries.
@@ -130,3 +142,15 @@ EOF
 "$CXX" -std=c++17 -O1 -Wall -Wextra -Wno-unused-parameter \
     -I"$ROOT_DIR/dist" "$TMP_DIR/all_maps.cpp" -o "$TMP_DIR/all_maps"
 "$TMP_DIR/all_maps"
+
+# Same translation unit for arm64: the inlined shim is only selected there, so
+# an x86-only run cannot see it. Skip when no cross compiler is installed
+# (the CI arm64-cross job always provides one).
+ARM_CXX="${ARM_CXX:-aarch64-linux-gnu-g++}"
+if command -v "$ARM_CXX" >/dev/null 2>&1; then
+    "$ARM_CXX" -std=c++17 -O1 -Wall -Wextra -Wno-unused-parameter \
+        -I"$ROOT_DIR/dist" -fsyntax-only "$TMP_DIR/all_maps.cpp"
+    echo "dist/emhash.hpp compiles standalone on aarch64"
+else
+    echo "note: $ARM_CXX not found; skipping the aarch64 self-containment check"
+fi

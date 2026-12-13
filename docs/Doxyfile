@@ -9,7 +9,7 @@ PROJECT_BRIEF          = "Fast and efficient hash map/set C++ template library"
 INPUT                  = include/
 RECURSIVE              = YES
 FILE_PATTERNS          = *.hpp *.h
-EXCLUDE_PATTERNS       = */sse2neon.h
+EXCLUDE_PATTERNS       = */sse2neon*.h
 
 # Extract everything (including private)
 EXTRACT_ALL            = YES

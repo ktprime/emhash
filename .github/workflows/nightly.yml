@@ -132,8 +132,9 @@ jobs:
         run: |
           lcov --capture --directory tests --output-file coverage.info \
                --include '${{ github.workspace }}/include/emhash/hash_*' \
+               --include '${{ github.workspace }}/include/emhash/lru_*' \
                --include '${{ github.workspace }}/include/emilib/*' \
-               --exclude '${{ github.workspace }}/include/emilib/sse2neon.h' \
+               --exclude '${{ github.workspace }}/include/emilib/sse2neon_min.h' \
                --ignore-errors unused
           genhtml coverage.info --output-directory coverage_html --title "emhash coverage" --num-spaces 4
           lcov --summary coverage.info

@@ -41,6 +41,7 @@ UNIT_TESTS=(
     test_ht8_optimizations
     test_ht8_hetero
     test_emhash9
+    test_lru
 )
 
 # Memory tests — sanitizer + leak + lifecycle (doctest), live in tests/memory/

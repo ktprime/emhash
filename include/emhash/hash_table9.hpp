@@ -52,7 +52,8 @@
 ///
 /// This is the "group index" described by ankerl::unordered_dense 5.0
 /// (https://github.com/martinus/unordered_dense/blob/main/doc/design.md),
-/// reimplemented on top of emhash's allocator and API conventions.
+/// reimplemented on top of emhash's allocator and API conventions. Design and
+/// implementation are adapted from unordered_dense (MIT License).
 ///
 /// @note Header-only: just `#include "emhash/hash_table9.hpp"` and use `emhash9::HashMap`.
 /// @note Not thread-safe. Concurrent read-only access is safe.

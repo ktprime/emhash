@@ -32,6 +32,26 @@ cat > "$OUTPUT" <<EOF
 
 EOF
 
+# emilib's ARM path includes emilib/sse2neon_min.h by name, and a single-header
+# distribution carries no sibling files. Inline the shim here, behind the same
+# NEON condition that selects it in emilib/config.h, and strip the #include
+# lines from the concatenated headers below.
+SHIM="$INCLUDE_DIR/emilib/sse2neon_min.h"
+if [ -f "$SHIM" ]; then
+    {
+        echo "// ========================================================================"
+        echo "// emilib/sse2neon_min.h (inlined for the single-header distribution)"
+        echo "// ========================================================================"
+        echo ""
+        echo "#if defined(__ARM_NEON) || defined(__ARM_NEON__)"
+        cat "$SHIM"
+        echo "#endif // NEON"
+        echo ""
+    } >> "$OUTPUT"
+else
+    echo "WARNING: emilib/sse2neon_min.h not found; ARM builds need it next to emhash.hpp" >&2
+fi
+
 # Collect all headers in dependency order
 HEADERS=(
     "emhash/config.hpp"
@@ -66,7 +86,8 @@ for header in "${HEADERS[@]}"; do
         # contains config.hpp before every implementation header.
         sed -e '/^#pragma once$/d' \
             -e '/^#include "emhash\/config\.hpp"$/d' \
-            -e '/^#include "config\.h"$/d' "$INCLUDE_DIR/$header" >> "$OUTPUT"
+            -e '/^#include "config\.h"$/d' \
+            -e '/^#include "sse2neon_min\.h"$/d' "$INCLUDE_DIR/$header" >> "$OUTPUT"
         echo "" >> "$OUTPUT"
     else
         echo "WARNING: $header not found, skipping" >&2

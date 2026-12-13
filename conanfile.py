@@ -28,12 +28,12 @@ class EmhashConan(ConanFile):
 
     def package(self):
         copy(self, "LICENSE", src=self.source_folder, dst=os.path.join(self.package_folder, "licenses"))
-        copy(self, "*.hpp", src=os.path.join(self.source_folder, "include", "emhash"),
-             dst=os.path.join(self.package_folder, "include", "emhash"))
-        copy(self, "*.hpp", src=os.path.join(self.source_folder, "include", "emilib"),
-             dst=os.path.join(self.package_folder, "include", "emilib"))
-        copy(self, "sse2neon.h", src=os.path.join(self.source_folder, "include"),
-             dst=os.path.join(self.package_folder, "include"))
+        # Copy both header trees whole: emilib includes sibling files with a .h
+        # extension by name (config.h, sse2neon_min.h), so a *.hpp-only glob
+        # ships a package whose emilib containers cannot compile.
+        for tree in ("emhash", "emilib"):
+            copy(self, "*", src=os.path.join(self.source_folder, "include", tree),
+                 dst=os.path.join(self.package_folder, "include", tree))
 
     def package_info(self):
         self.cpp_info.bindirs = []

@@ -306,6 +306,57 @@ jobs:
         shell: bash
 
   # ==========================================================================
+  # Conan package: create the recipe and compile a consumer against the
+  # packaged tree. The emilib containers include sibling .h files by name
+  # (config.h, sse2neon_min.h), so an incomplete package fails here instead of
+  # in a user's build.
+  # ==========================================================================
+  conan-package:
+    name: Conan package / emilib headers
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Conan
+        run: |
+          pipx install "conan>=2,<3"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Create package
+        run: |
+          conan profile detect --force
+          conan create . --build=missing -s build_type=Release
+
+      - name: Compile a consumer against the package
+        run: |
+          mkdir -p /tmp/conan_consumer && cd /tmp/conan_consumer
+          cat > main.cpp <<'EOF'
+          #include <emhash/hash_table9.hpp>
+          #include <emilib/emihmap1.hpp>
+          #include <emilib/emihmap2.hpp>
+          #include <emilib/emihmap3.hpp>
+          #include <emilib/emihmap4.hpp>
+
+          int main() {
+              emhash9::HashMap<int, int> a;
+              emilib::HashMap<int, int> b;
+              emilib2::HashMap<int, int> c;
+              emilib3::HashMap<int, int> d;
+              emilib4::HashMap<int, int> e;
+              a[1] = 1; b[1] = 1; c[1] = 1; d[1] = 1; e[1] = 1;
+              return (a.size() == 1 && b.size() == 1 && c.size() == 1 &&
+                      d.size() == 1 && e.size() == 1) ? 0 : 1;
+          }
+          EOF
+          version="$(tr -d '[:space:]' < "$GITHUB_WORKSPACE/VERSION")"
+          pkg="$(conan cache path "emhash/$version")"
+          g++ -std=c++17 -O2 -msse2 -I"$pkg/include" main.cpp -o consumer
+          ./consumer
+          echo "conan package smoke test passed"
+        shell: bash
+
+  # ==========================================================================
   # Windows MSVC (C++17/23 Release). C++23 Debug was dropped: it skips the
   # stress/attack tests anyway and Release covers MSVC-specific behaviour.
   # C++23 is compile-only: it proves the headers build under MSVC's newer
@@ -429,6 +480,12 @@ jobs:
           cd tests
           FLAGS="--target=aarch64-linux-gnu -std=c++17 -O2 -Wall -Wextra -Wno-unused-parameter -I../include -I. -Icommon"
           clang++ $FLAGS unit/test_crud.cpp -o test_crud_arm64_clang
+
+      # The amalgamated header inlines the SSE2-to-NEON shim; only an aarch64
+      # compile proves the single header stays self-contained there.
+      - name: Amalgamated header / arm64
+        run: ARM_CXX=aarch64-linux-gnu-g++ bash scripts/check_amalgamation.sh
+        shell: bash
 
       - name: Cross-compile static (GCC) and run under QEMU
         run: |

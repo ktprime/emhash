@@ -509,6 +509,7 @@ _erase(bucket):
 - **emihmap2** — Best for variable workloads needing high load factors (up to 0.999); most sophisticated erase optimization; full SIMD group utilization
 - **emihmap3** — Best balanced option; minimal metadata with group-level early exit; good default choice for most SIMD-accelerated use cases
 - **emihmap4** — Experimental Swiss-table variant; fast insert on Clang but tombstone accumulation degrades mixed workloads; no `try_set`/`set_get`/`_erase`
+- **emihmap1d / emihmap1m** — Opt-in experimental variants selected by `EMH_MAP1_APPEND_ONLY` / `EMILIB1_META32`; not covered by dedicated tests or benchmarks and not part of the supported public surface
 
 ### Usage
 

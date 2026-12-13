@@ -1030,6 +1030,9 @@ private:
         return _num_buckets;
     }
 
+    // Lookups promote the entry, so the "const" form still mutates the LRU order.
+    uint32_t find_filled_bucket(const KeyT& key) const { return const_cast<lru_cache&>(*this).find_filled_bucket(key); }
+
     // main --> prev --> bucekt -->next --> new
     uint32_t kickout_bucket(const uint32_t main_bucket, const uint32_t bucket) {
         const auto next_bucket = NEXT_BUCKET(_pairs, bucket);

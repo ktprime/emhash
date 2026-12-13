@@ -193,6 +193,13 @@ Consider emilib2 (Swiss Table) if:
 | **emilib2/3** | Read-heavy at scale (GCC) | SIMD group probing (16 buckets/cycle), excellent iteration | Tombstone accumulation under mixed workloads; insert slower on Clang; **emilib2ss may hang under extreme hash collision attack** — use emilib2o or emilib2s |
 | **emilib4** | Experimental Swiss-table variant | Fast insert on Clang, dense iteration | Tombstone accumulation (no backward shift); fixed LF 0.875 |
 
+### Support Levels
+
+- **Stable / supported**: emhash5–8 maps, emhash2/3/4/8 sets, emilib1–3 maps, emilib2/3 sets.
+- **New / less battle-tested**: emhash9 map — dedicated tests and benchmarks, but a shorter production track record.
+- **Experimental**: emilib4 map — see [ADR 007](docs/adr/007-emihmap4-swiss-table-experiment.md).
+- **Opt-in / unsupported**: `emihmap1d` and `emihmap1m` are selectable only through `EMH_MAP1_APPEND_ONLY` / `EMILIB1_META32`; they have no dedicated tests or benchmarks and may change without notice.
+
 ### Feature Matrix
 
 | Feature | emhash5 | emhash6 | emhash7 | emhash8 | emhash9 | emilib1/2/3 | emilib4 |

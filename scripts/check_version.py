@@ -64,6 +64,19 @@ def main():
     elif fetch_tag.group(1) != source:
         errors.append(f"README FetchContent GIT_TAG is v{fetch_tag.group(1)}, expected v{source}")
 
+    # vcpkg reads the port manifest, so its literal version must track VERSION
+    # (the installed manifest copy is rendered from vcpkg.json.in by the portfile).
+    vcpkg_manifest = ROOT / "scripts" / "vcpkg" / "vcpkg.json"
+    if vcpkg_manifest.exists():
+        manifest = vcpkg_manifest.read_text(encoding="utf-8")
+        port_version = re.search(r'"version"\s*:\s*"([^"]*)"', manifest)
+        if not port_version:
+            errors.append("scripts/vcpkg/vcpkg.json is missing a version entry")
+        elif port_version.group(1) != source:
+            errors.append(
+                f"scripts/vcpkg/vcpkg.json version is {port_version.group(1)!r}, expected {source!r}"
+            )
+
     if args.tag is not None:
         tag = args.tag[1:] if args.tag.startswith("v") else args.tag
         tag_match = re.fullmatch(r"(\d+\.\d+\.\d+)(?:-[0-9A-Za-z.-]+)?", tag)

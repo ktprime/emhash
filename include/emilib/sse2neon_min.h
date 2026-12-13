@@ -1,9 +1,8 @@
 // Minimal SSE2 -> NEON compatibility shim for the emilib headers.
 //
-// include/sse2neon.h is the full upstream SSE2NEON port (~11k lines). The
-// emilib tables only need a handful of 8/32-bit integer intrinsics, so this
-// file provides exactly that subset and keeps ARM builds from parsing the
-// entire upstream header.
+// The upstream SSE2NEON port is ~11k lines. The emilib tables only need a
+// handful of 8/32-bit integer intrinsics, so this file provides exactly that
+// subset and keeps ARM builds from parsing the entire upstream header.
 //
 // emihmap2 uses: _mm_set1_epi8, _mm_set1_epi32, _mm_loadu_si128,
 //                _mm_movemask_epi8, _mm_cmpeq_epi8, _mm_cmpgt_epi8

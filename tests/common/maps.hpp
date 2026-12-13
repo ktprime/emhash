@@ -23,6 +23,7 @@
 
 // emhash set headers
 #include "emhash/hash_set2.hpp"
+#include "emhash/hash_set3.hpp"
 #include "emhash/hash_set4.hpp"
 #include "emhash/hash_set8.hpp"
 
@@ -56,6 +57,7 @@ template <typename K, typename V, typename H = std::hash<K>> using imap4 = emili
 // Unified set aliases (all HashSet<K, HashT, EqT>)
 // ============================================================================
 template <typename K, typename H = std::hash<K>> using set2 = emhash2::HashSet<K, H>;
+template <typename K, typename H = std::hash<K>> using set3 = emhash3::HashSet<K, H>;
 template <typename K, typename H = std::hash<K>> using set4 = emhash4::HashSet<K, H>;
 template <typename K, typename H = std::hash<K>> using set8 = emhash8::HashSet<K, H>;
 template <typename K, typename H = std::hash<K>> using iset2 = emilib2::HashSet<K, H>;
@@ -76,11 +78,16 @@ template <typename K, typename H = std::hash<K>> using iset3 = emilib3::HashSet<
         map9<std::string, int>, imap1<std::string, int>, imap2<std::string, int>, imap3<std::string, int>,             \
         imap4<std::string, int>
 
-// All 5 set implementations with int
-#define AllIntSets set2<int>, set4<int>, set8<int>, iset2<int>, iset3<int>
+// All 6 set implementations with int
+#define AllIntSets set2<int>, set3<int>, set4<int>, set8<int>, iset2<int>, iset3<int>
 
-// All 5 set implementations with std::string
-#define AllStringSets set2<std::string>, set4<std::string>, set8<std::string>, iset2<std::string>, iset3<std::string>
+// All 6 set implementations with std::string
+#define AllStringSets                                                                                                  \
+    set2<std::string>, set3<std::string>, set4<std::string>, set8<std::string>, iset2<std::string>, iset3<std::string>
+
+// Subset without emhash3: used where the API is absent from hash_set3.hpp
+// (_erase, merge, erase_if, shrink_to_fit, iterator-pair constructor).
+#define ExtendedIntSets set2<int>, set4<int>, set8<int>, iset2<int>, iset3<int>
 
 // Subset: only emhash5-9 (used where emilib lacks an API, e.g. some allocators)
 #define EmhashIntMaps map5<int, int>, map6<int, int>, map7<int, int>, map8<int, int>, map9<int, int>
