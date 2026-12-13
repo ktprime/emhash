@@ -14,8 +14,8 @@ script verifies:
 
 Tests added to tests/ but absent from test-list.sh were the most common CI
 gap (it happened twice); this turns that into a hard gate instead of a
-review catch. Jobs with deliberately partial lists (compat, i386, arm64,
-cpp26, ...) are not checked.
+review catch. Jobs with deliberately partial lists (i386, arm64, cpp26, ...)
+are not checked.
 """
 import re
 import sys

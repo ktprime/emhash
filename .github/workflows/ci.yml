@@ -133,29 +133,42 @@ jobs:
           done
         shell: bash
 
-  # ==========================================================================
-  # Compat: compile + run under C++23 clang (C++17 covered by build, C++26 by
-  # nightly). Syntax-only C++17/23 checks run inside the build job.
-  # ==========================================================================
-  compat:
-    name: Compat / clang++ / C++23
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Install compiler
-        run: sudo apt-get update && sudo apt-get install -y clang
-
-      - name: Compile and run
+      # C++23 is a supported standard (C++17 above is the build default, C++26
+      # lives in nightly), so one translation unit is also built and run here.
+      - name: Compat / C++23 compile + run
         run: |
           cd tests
-          clang++ -std=c++23 -O2 -I../include -I. -Icommon unit/test_crud.cpp -o test_verify_compat
+          ccache ${{ matrix.compiler }} -std=c++23 -O2 -I../include -I. -Icommon \
+            unit/test_crud.cpp -o test_verify_compat
           ./test_verify_compat
         shell: bash
 
+      # Header warnings only -- test-file warnings are not gated. The extended
+      # warning set (-Wconversion/-Wdouble-promotion/...) is what catches
+      # narrowing and signed/unsigned issues inside the headers themselves.
+      - name: GCC strict header warnings / C++23
+        if: matrix.compiler == 'g++'
+        run: |
+          cd tests
+          g++ -std=c++23 -O2 -Wall -Wextra -Wpedantic \
+            -Wconversion -Wshadow -Wnon-virtual-dtor \
+            -Wdouble-promotion -Wformat=2 -Wmissing-include-dirs \
+            -Wnull-dereference -Wno-unused-parameter \
+            -I../include -I. -Icommon unit/test_crud.cpp -o test_gcc_strict 2>&1 | tee gcc_warnings.txt
+          if grep -q "include/emhash/" gcc_warnings.txt; then
+            echo "::error::Warnings found in emhash headers"
+            grep "include/emhash/" gcc_warnings.txt
+            exit 1
+          fi
+          echo "No warnings in emhash headers"
+          ./test_gcc_strict
+        shell: bash
+
   # ==========================================================================
-  # ASan + UBSan (combined; subsumes standalone ubsan job)
+  # ASan + UBSan (combined; subsumes the former standalone ubsan job).
+  # A single Linux/clang instance: the g++ variant reports the same defects for
+  # this code base, and macOS ASan only added a ~7 min brew install on top of
+  # what the Linux run already covers.
   # ==========================================================================
   asan:
     name: ASan+UBSan / ${{ matrix.os }} / ${{ matrix.compiler }}
@@ -166,25 +179,16 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            compiler: g++
-          - os: ubuntu-latest
-            compiler: clang++
-          - os: macos-latest
             compiler: clang++
 
     steps:
       - uses: actions/checkout@v7
 
       - name: Install dependencies (Linux)
-        if: runner.os == 'Linux'
         run: |
           package="${{ matrix.compiler }}"
           if [[ "$package" == "clang++" ]]; then package="clang"; fi
           sudo apt-get update && sudo apt-get install -y "$package" ccache
-
-      - name: Install dependencies (macOS)
-        if: runner.os == 'macOS'
-        run: brew install ccache
 
       - name: Restore ccache
         uses: ./.github/actions/ccache
@@ -217,7 +221,9 @@ jobs:
   # ==========================================================================
   # CMake build verification (no test runs; build job covers execution).
   # macOS is kept here: it is the only check that exercises the CMake flag
-  # branches (APPLE/arm64) in CMakeLists.txt.
+  # branches (APPLE/arm64) in CMakeLists.txt. windows-latest is not repeated --
+  # the windows-msvc job configures and builds the same targets through CMake
+  # and additionally runs them.
   # ==========================================================================
   cmake:
     name: CMake / ${{ matrix.os }}
@@ -226,7 +232,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, macos-latest]
 
     steps:
       - uses: actions/checkout@v7
@@ -423,39 +429,6 @@ jobs:
           qemu-aarch64 ./test_crud_arm64
           qemu-aarch64 ./test_edge_cases_arm64
           qemu-aarch64 ./test_stress_correctness_arm64
-
-  # ==========================================================================
-  # GCC strict warnings (C++23 only; C++17 covered by build job)
-  # ==========================================================================
-  gcc-strict:
-    name: GCC Strict / C++23
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Install GCC
-        run: sudo apt-get update && sudo apt-get install -y g++
-
-      - name: Build with strict GCC warnings
-        run: |
-          cd tests
-          g++ -std=c++23 -O2 -Wall -Wextra -Wpedantic \
-            -Wconversion -Wshadow -Wnon-virtual-dtor \
-            -Wdouble-promotion -Wformat=2 -Wmissing-include-dirs \
-            -Wnull-dereference -Wno-unused-parameter \
-            -I../include -I. -Icommon unit/test_crud.cpp -o test_gcc_strict 2>&1 | tee gcc_warnings.txt
-          if grep -q "include/emhash/" gcc_warnings.txt; then
-            echo "::error::Warnings found in emhash headers"
-            grep "include/emhash/" gcc_warnings.txt
-            exit 1
-          fi
-          echo "No warnings in emhash headers"
-        shell: bash
-
-      - name: Run test
-        run: cd tests && ./test_gcc_strict
-        shell: bash
 
   # ==========================================================================
   # clang-tidy static analysis (quality gate)
