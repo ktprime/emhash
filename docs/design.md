@@ -8,8 +8,9 @@
 | **emhash6** | Linked-bucket with separate bitmask for fast empty-bucket search | Native (0.80-0.999 via `max_load_factor()`) |
 | **emhash7** | Linked-bucket with separate bitmask, chain repair on erase | Native (0.80-0.999) |
 | **emhash8** | Separate index + dense pairs array, linked-bucket chains | With `EMH_HIGH_LOAD` |
+| **emhash9** | Group index: 16 SIMD-compared fingerprints plus per-hash-class overflow counters, dense pairs array | Native (default 0.80, clamps to 0.999) |
 
-> All emhash versions (5/6/7/8) avoid tombstones — they repair the bucket chain or shift elements on erase. Only emilib variants use EDELETE tombstones (with optional backward deletion to clean them up).
+> All emhash versions (5/6/7/8/9) avoid tombstones — they repair the bucket chain or shift elements on erase. Only emilib variants use EDELETE tombstones (with optional backward deletion to clean them up).
 
 > In `emhash/hash_table5.hpp`, the three-way hybrid probing strategy maintains good performance even at load factors **> 0.9** by combining short-range linear probing, medium-range quadratic probing, and long-range bidirectional search.
 
@@ -37,10 +38,22 @@ value_type* _pairs; // dense, compact key-value array (no metadata)
 // This enables extremely fast iteration (just scan _pairs sequentially)
 ```
 
+**emhash9** — Group index + dense pairs:
+
+```cpp
+struct group_block {                   // 88 bytes, one group of 16 slots
+    uint8_t  fingerprints[16];         // 0 = empty, otherwise a reduced hash byte
+    uint8_t  overflows[8];             // live count per hash class that probed past
+    uint32_t index[16];                // position in the dense value vector
+};
+// The group index is one flat group_block array; values live in a dense pairs vector.
+// A miss stops at the first group whose overflow counter for the key's hash class is 0.
+```
+
 ## Primary Bucket Mapping
 
-- Primary bucket is always assigned to `key_hash(key) % size` and **cannot be occupied**
-- All operations start searching from the primary bucket
+- Primary bucket is assigned to `key_hash(key) & (bucket_count - 1)` (bucket counts are powers of two) and cannot be occupied by a displaced element
+- All operations start searching from the primary bucket; the emilib variants align it down to the start of a SIMD group
 - Avoids circular displacement issues in cuckoo hashing
 
 ## Backup Hash Function
@@ -51,7 +64,7 @@ Enable backup hash function by defining `EMH_SAFE_HASH` macro to defend against 
 
 ## Implementation Comparison
 
-emhash provides 4 different implementations, each with different focus:
+emhash provides five map generations plus the emilib SIMD family, each with a different focus:
 
 | Implementation | Layout | Collision Strategy | Default LF | Best Scenario |
 |----------------|--------|--------------------|------------|---------------|
@@ -59,12 +72,14 @@ emhash provides 4 different implementations, each with different focus:
 | **emhash6** | Inline `_pairs[]` + `_bitmask` | Linked-bucket | 0.80 | Lookup/erase with integer keys, fast empty scan |
 | **emhash7** | Inline `_pairs[]` + `_bitmask` | Linked-bucket, chain repair | 0.80 | High load factor (0.80-0.999), insert-intensive |
 | **emhash8** | Separate `_index[]` + dense `_pairs[]` | Linked-bucket | 0.80 | Complex keys/values, extremely fast iteration |
+| **emhash9** | Group index + dense `_pairs[]` | SIMD fingerprint groups + overflow counters | 0.80 | Insert-heavy large tables, dense iteration |
 
 ### Selection Guide
 
 - **Complex/large keys/values** (e.g., `std::string`, custom structs) → **emhash8**
 - **Insert-intensive workloads** or need high load factor → **emhash7**
 - **Fast search and erase with integer keys** → **emhash5/6**
+- **Insert-heavy large tables with dense iteration** → **emhash9**
 - **Small maps that should avoid heap allocation** → **emhash5** with `EMH_SMALL_SIZE`
 
 ### HashSet
@@ -90,12 +105,16 @@ emhash4::HashSet<int> set3;
 emhash8::HashSet<int> set4;
 ```
 
+`hash_set3` exposes the core set surface only: it has no `merge`, `erase_if`, `shrink_to_fit`, `_erase` (fast erase) or iterator-pair constructor.
+
 ### Custom Allocator
 
-All `HashMap` versions support custom allocators (emhash5/6/7/8):
+All emhash5-9 and emilib1-4 maps take a trailing allocator parameter; the emhash2/3/4/8 sets do too (emilib sets do not):
 
 ```cpp
 emhash7::HashMap<Key, Val, Hash, Eq, MyAllocator> mymap;
+emilib2::HashMap<Key, Val, Hash, Eq, MyAllocator> imap;
+emhash3::HashSet<Key, Hash, Eq, MyAllocator> iset;
 ```
 
 ---
@@ -104,9 +123,11 @@ emhash7::HashMap<Key, Val, Hash, Eq, MyAllocator> mymap;
 
 The emilib library provides four hash map implementations (`emihmap1`, `emihmap2`, `emihmap3`, `emihmap4`) that share a common design philosophy: **SIMD-accelerated open addressing with metadata-byte filtering**. Unlike emhash's linked-bucket approach, emilib uses Swiss-table-style byte-level metadata to enable vectorized lookups, achieving extremely fast search performance on modern CPUs.
 
+`emihmap1-3` share the metadata layout described below; `emihmap4` keeps the group-scan idea but uses a 15-slot group with available/sentinel bytes (see its section).
+
 ### Common Design Foundation
 
-All four implementations share these core principles:
+`emihmap1-3` share these core principles:
 
 **1. Dual-Hash Metadata Encoding**
 
@@ -114,12 +135,13 @@ Each key produces two hash values from a single hash computation:
 
 ```
 hash = hasher(key)
-H1 = hash & _mask          // primary bucket index (aligned to SIMD group)
-H2 = (hash % 253) + 3      // 1-byte metadata tag (range [3..255])
+H1 = hash & _mask              // primary bucket index, rounded down to a SIMD group
+H2 = EFILLED + (mixed % 253)   // 1-byte tag in [EFILLED, EFILLED+252]
 ```
 
 - `H1` determines the starting SIMD group for probing
 - `H2` is stored as a 1-byte tag in the `_states[]` array, enabling SIMD-filtered lookup before key comparison
+- For integral keys `mixed` is a Fibonacci multiply of the raw key; for other keys it is the hash. `emihmap1` folds the hash with the top-byte helpers in `emilib/config.h`, `emihmap3` folds integral keys and uses `% 253` otherwise, and `emihmap2` uses `% 253`. The range stops below `EEMPTY`/`EDELETE`/`ESENTINEL`, so a tag byte can never be mistaken for a state.
 
 **2. SIMD Group Probing**
 
@@ -143,9 +165,10 @@ Each bucket has a 1-byte state tag in `_states[]`:
 |-------|-------|---------|
 | `EEMPTY` | -128 (0x80) | Never occupied |
 | `EDELETE` | -127 (0x81) | Was occupied, now deleted (tombstone) |
-| `EFILLED`+ | 3..255 | Occupied; value = H2 tag |
+| `ESENTINEL` | -126 (0x82) | Marks the end of the `_states` array |
+| `EFILLED`+k | -125+k, k in [0,252] | Occupied; value = fingerprint tag |
 
-The sentinel value `ESENTINEL` (127) marks the end of the `_states` array.
+`emihmap4` uses its own 16-byte group metadata instead: `0` = available, `1` = sentinel, `2..255` = reduced hash value, and the sixteenth byte is a per-group overflow flag.
 
 **4. Data Layout**
 

@@ -3,7 +3,7 @@
 *.swo
 *.un~
 
-# Build artifacts
+# Compiled artifacts
 *.exe
 *.o
 *.obj
@@ -14,100 +14,50 @@
 *.dylib
 *.out
 *.app
+*.gcno
+*.gcda
+*.log
+*.bak
+*.TMP
+*.tmp
 
-# Build directories
+# Build directories and CMake output (patterns match at any depth)
 build/
-build_asan/
-build_bm/
-build_ci/
-build_ci_check/
-build_ci_wsl/
-build_msan/
-build_test/
-build_tests/
-build_v/
-build_verify/
-build-vs/
+build_*/
 vsbuild/
-bench/bin/
-bench/framework/build_single*/
+cov_build/
+coverage_html/
+Testing/
 .cache/
-build_log.txt
-
-# CMake generated files (any location)
+CMakeFiles/
 CMakeCache.txt
 cmake_install.cmake
+compile_commands.json
 /Makefile
-Directory.build.props
-
-# Binary executables (no extension) - use pattern matching
-# Ignore compiled binaries in bench/ and tests/ directories
-bench/*
-!bench/*/
-!bench/*.cpp
-!bench/*.cc
-!bench/*.h
-!bench/*.hpp
-!bench/*.md
-!bench/Makefile
-!bench/.gitignore
-tests/*
-!tests/*/
-!tests/*.cpp
-!tests/*.h
-!tests/*.md
-!tests/CMakeLists.txt
-!tests/.gitignore
-# Re-ignore specific tests/ subdirectories and generated files
-# (must come after !tests/*/ to override the directory un-ignore)
-tests/build/
-tests/build_asan/
-tests/build_attack/
-tests/build_bench/
-tests/build_check/
-tests/build_dbg/
-tests/build_msvc/
-tests/build_qa/
-tests/build_str/
-tests/build_verify/
-tests/build_wsl/
-tests/vsbuild/
-tests/cov_build/
-tests/coverage_html/
-tests/debug/
-tests/Testing/
-tests/coverage.info
-tests/cov_*.txt
-tests/cov_run_log.txt
-tests/CMakeFiles/
-tests/.cache/
-tests/compile_commands.json
 tests/Makefile
-# Benchmark result data (local runs)
-/mbench_results.csv
-bench/results_*/
-# Fuzz test binaries and crash files (source .cpp files are tracked)
-tests/fuzz/bin/
-tests/fuzz/reproduce_bug
-tests/fuzz/corpus/
-tests/fuzz/crash-*
-tests/crash-*
-tests/verify/bin/
+Directory.build.props
+coverage.info
+cov_*.txt
 
-# Temporary coverage/debug scripts (not part of the project)
-tests/scripts/check_gcda.py
-tests/scripts/check_progress.py
-tests/scripts/cov_*.py
-tests/scripts/cov_*.sh
-tests/scripts/debug_build.py
-tests/scripts/debug_test.py
-tests/scripts/local_cov.py
-tests/scripts/local_cov.sh
-tests/scripts/quick_debug.py
-tests/scripts/read_*.py
-tests/scripts/run_cov.py
+# Benchmark outputs
+mbench_results.csv
 
-# Root-level build/test binaries
+# Amalgamated single-header distributions
+dist/
+
+# IDE/editor files
+.vs/
+.vscode/
+.idea/
+.trae/
+.workbuddy/
+*.suo
+*.user
+*.sln.docstates
+# Trae IDE shell integration artifact (auto-regenerated, do not track)
+TraeCN*
+
+# Root-level binaries from one-off local builds
 /mbench
 /quick_bench
 /test58
@@ -120,45 +70,28 @@ tests/scripts/run_cov.py
 # Old fuzz/ directory (moved to tests/fuzz/) - anchored to root
 /fuzz/
 
-# Amalgamated single-header distributions
-dist/
-
-# IDE/Editor files
-.vs/
-.vscode/
-.idea/
-.trae/
-.workbuddy/
-*.suo
-*.user
-*.sln.docstates
-# Trae IDE shell integration artifact (auto-regenerated, do not track)
-TraeCN*
-
-# CTest temporary output
-/Testing/
-
-# Temporary files
-*.bak
-*.TMP
-*.tmp
-*.log
-*.gcno
-*.gcda
-
-# Root-level temporary scratch files (_*.py, _*.txt from git helper scripts)
-_*.py
-_*.txt
-_*.txtclear
-_*clear
-
-# Output files
+# Temporary scratch files
+/_*.py
+/_*.txt
+/_*clear
+*_log.txt
 hash_attack_output.txt
 out7.txt
-bench/*.txt
-# Standalone bench VS/CMake project (source, tracked)
+
+# Bench: ignore everything except source, scripts and CMake files
+bench/*
+!bench/*/
+!bench/*.cpp
+!bench/*.cc
+!bench/*.h
+!bench/*.hpp
+!bench/*.md
+!bench/Makefile
+!bench/.gitignore
 !bench/CMakeLists.txt
-bench/llvm.sh
+bench/bin/
+bench/results_*/
+bench/framework/build_single*/
 
 # Third-party benchmark directories (not part of emhash)
 bench/STC/
@@ -171,6 +104,30 @@ bench/hashtable-bench/
 bench/kudb3/
 bench/mem-meta-kv-benchmark/
 bench/udb3/
+
+# Tests: same whitelist so local builds and binaries stay out
+tests/*
+!tests/*/
+!tests/*.cpp
+!tests/*.h
+!tests/*.md
+!tests/CMakeLists.txt
+!tests/.gitignore
+# Re-ignore generated directories that the "!tests/*/" rule would otherwise un-ignore
+tests/build/
+tests/build_*/
+tests/vsbuild/
+tests/cov_build/
+tests/coverage_html/
+tests/CMakeFiles/
+tests/Testing/
+tests/.cache/
+tests/debug/
+tests/fuzz/bin/
+tests/fuzz/reproduce_bug
+tests/fuzz/corpus/
+tests/fuzz/crash-*
+tests/crash-*
 
 # Local translated article copies (kept out of the repo)
 /高性能C++哈希表的索引结构-中文翻译.html

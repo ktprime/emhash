@@ -4,8 +4,8 @@
 
 | Version | Supported          |
 | ------- | ------------------ |
-| 1.1.x   | :white_check_mark: |
-| < 1.0   | :x:                |
+| 1.4.x   | :white_check_mark: |
+| < 1.4   | :x:                |
 
 ## Reporting a Vulnerability
 
@@ -15,9 +15,13 @@ emhash is a header-only hash table library. Most security concerns relate to:
 - **Memory safety**: Use AddressSanitizer (`-fsanitize=address`), UndefinedBehaviorSanitizer (`-fsanitize=undefined`), and (on Clang) MemorySanitizer (`-fsanitize=memory`) to detect issues. The project ships a ready-to-use aggregate test:
 
   ```bash
-  ./tests/scripts/run_sanitizers.sh all      # Linux/macOS with g++/clang++
-  cmake -S tests -B build_asan -DEMHASH_SANITIZER=address  # Windows MSVC (ASan)
-  cmake --build build_asan --config Debug
+  # Linux/macOS
+  cmake -S tests -B build_asan -DEMHASH_SANITIZER=address
+  cmake --build build_asan
+  cd build_asan && ctest -L emhash --output-on-failure
+  # Windows MSVC (AddressSanitizer)
+  cmake -S tests -B build_asan -DEMHASH_SANITIZER=address
+  cmake --build build_asan --config Release
   ```
 
 To report a security vulnerability:

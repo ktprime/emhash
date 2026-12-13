@@ -45,12 +45,13 @@ emhash is a family of high-performance, **header-only** hash table implementatio
 | Heterogeneous lookup | With transparent hash & equality comparators, `find`/`contains`/`count` accept compatible keys such as `std::string_view` without constructing a temporary `std::string` on the listed maps; `at` support varies by implementation. Heterogeneous `erase(key)` is available on emhash8 and emhash9 — see the feature matrix and footnotes |
 | **LRU Mode** | Enable LRU cache optimization with `EMH_LRU_SET`, or use the dedicated [lru_size.hpp](include/emhash/lru_size.hpp) / [lru_time.hpp](include/emhash/lru_time.hpp) caches |
 
-### Recent Changes (1.3.x)
-- **emhash9**: new group-index map — 88-byte blocks of 16 SIMD-compared fingerprints with per-hash-class overflow counters, backed by a dense pairs vector ([hash_table9.hpp](include/emhash/hash_table9.hpp))
-- **emilib4**: experimental Swiss-table variant (see [ADR 007](docs/adr/007-emihmap4-swiss-table-experiment.md))
+### Recent Changes (1.4.x)
+- **emhash9**: group-index map — 88-byte blocks of 16 SIMD-compared fingerprints with per-hash-class overflow counters, backed by a dense pairs vector ([hash_table9.hpp](include/emhash/hash_table9.hpp))
+- **emhash3 set hardening**: bucket keys now live in aligned raw storage and are constructed only while the slot is live; `rehash()` is a single placement pass. `emhash3::HashSet` joined the shared integer/string set matrices
+- **LRU coverage**: [lru_size.hpp](include/emhash/lru_size.hpp) / [lru_time.hpp](include/emhash/lru_time.hpp) are exercised by [test_lru.cpp](tests/unit/test_lru.cpp) (CRUD, iteration, copy/move, eviction, TTL)
 - **Custom allocators** on emilib1-4 maps (trailing `AllocT` template parameter, allocator-extended constructors)
 - **API audit**: standard core surface plus `try_emplace` coverage with explicitly documented deviations, enforced by compile-time [contract tests](tests/unit/test_api_contract.cpp); define `EMH_NO_NONSTD_API` for a std-only surface
-- **emhash8 highlights** (since v1.1.0): zero-cost default construction, heterogeneous string lookup, opt-in `EMH_POD_HASH`, ADL `swap`
+- **Amalgamated header**: `dist/emhash.hpp` now carries all nine maps, verified by the CI amalgamation gate
 
 ### Platform Support
 - **Operating Systems**: Windows, Linux, macOS
@@ -219,24 +220,26 @@ Consider emilib2 (Swiss Table) if:
 >
 > ² Define `EMH_NO_NONSTD_API` before including a map to hide implementation extensions and keep only the standard surface on emhash5-9 and emilib1-3. See [docs/api.md](docs/api.md#standard-only-mode) for details.
 >
-> Hash sets (`emhash2/4/8::HashSet`, `emilib2/3::HashSet`) mirror the corresponding map structures; set API surface is covered by the same contract test.
+> Hash sets (`emhash2/3/4/8::HashSet`, `emilib2/3::HashSet`) mirror the corresponding map structures; set API surface is covered by the same contract test.
 
 ### Set Feature Matrix
 
-| Feature | emhash2 | emhash4 | emhash8 | emilib2 | emilib3 |
-|---------|---------|---------|---------|---------|---------|
-| High load factor (0.9+) | ✅³ | ✅ | ✅ | ❌³ | ✅ |
-| Custom allocator | ✅ | ✅ | ✅ | ❌⁴ | ❌⁴ |
-| SIMD acceleration | ❌ | ❌ | ❌ | ✅ | ✅ |
-| No tombstones | ✅ | ✅ | ✅ | ❌ | ❌ |
-| Bidirectional iterator | ❌ | ❌ | ✅ | ❌ | ❌ |
-| Dense storage iteration | ❌ | ❌ | ✅ | ✅ | ✅ |
+| Feature | emhash2 | emhash3 | emhash4 | emhash8 | emilib2 | emilib3 |
+|---------|---------|---------|---------|---------|---------|---------|
+| High load factor (0.9+) | ✅³ | ✅ | ✅ | ✅ | ❌³ | ✅ |
+| Custom allocator | ✅ | ✅ | ✅ | ✅ | ❌⁴ | ❌⁴ |
+| SIMD acceleration | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ |
+| No tombstones | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
+| Bidirectional iterator | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
+| Dense storage iteration | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ |
 
-> Uniformly available on all sets (hence not listed above): `insert`, `contains`, `count`, `try_emplace` (insert-if-absent), `erase_if`, `reserve`/`rehash`, `shrink_to_fit`, member `swap`, `operator==`/`operator!=`.
+> Uniformly available on all sets (hence not listed above): `insert`, `contains`, `count`, `try_emplace` (insert-if-absent), `reserve`/`rehash`, member `swap`, `operator==`/`operator!=`. `erase_if` and `shrink_to_fit` are available on every set except emhash3 (⁵).
 >
 > ³ emhash2 defaults to load factor 0.95; emilib2's `max_load_factor(float)` is a no-op (fixed at 7/8 = 0.875); emilib3 accepts up to 0.999. Note the emilib2 *map* does support a settable load factor — this divergence is set-only.
 >
 > ⁴ emilib *maps* support custom allocators; the emilib *sets* do not take an `AllocT` template parameter.
+>
+> ⁵ `emhash3::HashSet` exposes the core set surface only: it has no `merge`, `erase_if`, `shrink_to_fit`, `_erase` or iterator-pair constructor.
 
 See [Performance Overview](docs/performance.md) for detailed benchmark numbers.
 

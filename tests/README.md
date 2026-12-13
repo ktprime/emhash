@@ -2,7 +2,7 @@
 
 Test suite for the emhash project, built on the [doctest](https://github.com/doctest/doctest) framework (v2.5.3, vendored as a single header).
 
-All tests use `TEST_CASE_TEMPLATE` to run each scenario against all 8 map implementations (emhash5/6/7/8 + emilib1/2/3/4) and all 5 set implementations (emhash2/4/8 + emihset2/3) with zero duplication.
+All tests use `TEST_CASE_TEMPLATE` to run each scenario against all 9 map implementations (emhash5/6/7/8/9 + emilib1/2/3/4) and all 6 set implementations (emhash2/3/4/8 + emihset2/3) with zero duplication. Tests that need an API missing from `emhash3::HashSet` (`merge`, `erase_if`, `shrink_to_fit`, `_erase`, iterator-pair constructor) use the `ExtendedIntSets` subset instead.
 
 ---
 
@@ -46,7 +46,7 @@ tests/
 
 | Directory | Files | Purpose |
 |-----------|-------|---------|
-| `unit/` | test_crud, test_iterators, test_copy_move, test_reserve_clear, test_edge_cases, test_special_keys, test_string_keys, test_full_api, test_allocator, test_hashset, test_api_coverage, test_small_data, test_iterator_invalidation, test_stress_correctness, test_emilib_lifecycle, test_ht8_optimizations, test_ht8_hetero | Core API correctness across all implementations |
+| `unit/` | test_crud, test_iterators, test_copy_move, test_reserve_clear, test_edge_cases, test_special_keys, test_string_keys, test_full_api, test_allocator, test_hashset, test_api_coverage, test_api_contract, test_std_subset, test_small_data, test_iterator_invalidation, test_stress_correctness, test_emilib_lifecycle, test_ht8_optimizations, test_ht8_hetero, test_emhash9, test_lru | Core API correctness across all implementations |
 | `memory/` | test_sanitizer, test_string_key_leak, test_lifecycle_audit | ASan/MSan/UBSan scenarios, LeakTracker balance, lifecycle audit |
 | `stress/` | test_stress_all, test_highload, test_bad_hash, test_reserve_fix, test_million_stress, test_complex_conditions | Randomized stress with oracle comparison |
 | `attack/` | test_hash_attack, test_collision_hardening | Collision attack correctness + performance |
@@ -160,23 +160,23 @@ g++ -std=c++17 -fsanitize=address -I../include -Icommon \
 
 ## Coverage Matrix
 
-| Scenario | emhash5 | emhash6 | emhash7 | emhash8 | emilib1 | emilib2 | emilib3 | emilib4 | sets |
-|----------|---------|---------|---------|---------|---------|---------|---------|---------|------|
-| CRUD | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Iterators | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Copy/Move | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Reserve/Clear | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Edge cases | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
-| String keys | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Full API | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Custom allocator | ✅ | ✅ | ✅ | ✅ | — | — | — | — | ✅ |
-| Sanitizer (8 scenarios) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
-| LeakTracker balance | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Lifecycle audit | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — | — |
-| Stress | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
-| Hash attack | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅* | — |
-| Collision hardening | ✅ | ✅ | ✅ | ✅ | — | — | — | — | — |
-| Fuzz | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — | — |
+| Scenario | emhash5 | emhash6 | emhash7 | emhash8 | emhash9 | emilib1 | emilib2 | emilib3 | emilib4 | sets |
+|----------|---------|---------|---------|---------|---------|---------|---------|---------|---------|------|
+| CRUD | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Iterators | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Copy/Move | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Reserve/Clear | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Edge cases | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| String keys | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Full API | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Custom allocator | ✅ | ✅ | ✅ | ✅ | ✅ | — | — | — | — | ✅ |
+| Sanitizer (8 scenarios) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| LeakTracker balance | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Lifecycle audit | ✅ | ✅ | ✅ | ✅ | — | ✅ | ✅ | ✅ | — | — |
+| Stress | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| Hash attack | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅* | — |
+| Collision hardening | ✅ | ✅ | ✅ | ✅ | ✅ | — | — | — | — | — |
+| Fuzz | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — | — |
 
 \* emilib4 runs in the `AllIntMaps` attack baseline scenarios; the dedicated collision-attack type lists (`ConstAttackMaps`/`Range4AttackMaps`) exclude it.
 
@@ -186,9 +186,9 @@ g++ -std=c++17 -fsanitize=address -I../include -Icommon \
 
 | Implementation | Namespace | Header |
 |---------------|-----------|--------|
-| emhash5/6/7/8 HashMap | `emhash5`/`emhash6`/`emhash7`/`emhash8` | `emhash/hash_table5.hpp` … `hash_table8.hpp` |
+| emhash5/6/7/8/9 HashMap | `emhash5`/`emhash6`/`emhash7`/`emhash8`/`emhash9` | `emhash/hash_table5.hpp` … `hash_table9.hpp` |
 | emilib HashMap | `emilib` / `emilib2` / `emilib3` / `emilib4` | `emilib/emihmap1.hpp` / `emihmap2.hpp` / `emihmap3.hpp` / `emihmap4.hpp` |
-| emhash HashSet | `emhash2` / `emhash4` / `emhash8` | `emhash/hash_set2.hpp` / `hash_set4.hpp` / `hash_set8.hpp` |
+| emhash HashSet | `emhash2` / `emhash3` / `emhash4` / `emhash8` | `emhash/hash_set2.hpp` / `hash_set3.hpp` / `hash_set4.hpp` / `hash_set8.hpp` |
 | emilib HashSet | `emilib2` / `emilib3` | `emilib/emihset2.hpp` / `emihset3.hpp` |
 
 ---

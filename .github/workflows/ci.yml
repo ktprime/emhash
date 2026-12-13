@@ -306,6 +306,34 @@ jobs:
         shell: bash
 
   # ==========================================================================
+  # Benchmark sources. The repository root with -DWITH_BENCHMARKS=ON is the
+  # only CMake entry for the official benchmarks, so configure it (validates
+  # the target graph) and syntax-check every registered source. Compiling is
+  # left to local runs: these targets use -march=native, LTO and optional
+  # third-party providers, which are not meaningful on shared runners.
+  # ==========================================================================
+  bench-compile:
+    name: Benchmark / compile check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Configure benchmark targets
+        run: cmake -B build_bench -DWITH_BENCHMARKS=ON -DWITH_EXAMPLES=OFF -DCMAKE_BUILD_TYPE=Release
+        shell: bash
+
+      - name: Syntax-check registered benchmark sources
+        run: |
+          for src in ebench sbench martin_bench comprehensive_bench bstring buint64 hash_join2; do
+            echo "::group::$src"
+            g++ -std=c++20 -fsyntax-only -Iinclude -Ithirdparty -Ibench \
+              -DHAVE_BOOST=1 -DABSL_HMAP=1 -DEMH_PSL=16 "bench/${src}.cpp"
+            echo "::endgroup::"
+          done
+        shell: bash
+
+  # ==========================================================================
   # Conan package: create the recipe and compile a consumer against the
   # packaged tree. The emilib containers include sibling .h files by name
   # (config.h, sse2neon_min.h), so an incomplete package fails here instead of

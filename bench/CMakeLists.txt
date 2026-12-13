@@ -1,4 +1,9 @@
-# Standalone CMake project for the martin_bench benchmark.
+# Standalone CMake project for the martin_bench benchmark only.
+#
+# The canonical build entry is the repository root:
+#   cmake -B build -DWITH_BENCHMARKS=ON && cmake --build build --target mbench
+# This file exists so Visual Studio users get a single-project solution; keep
+# the flags below in sync with the root benchmark configuration.
 #
 # Open in Visual Studio:
 #   cmake -S bench -B bench/vsbuild -G "Visual Studio 17 2022" -A x64
