@@ -8,7 +8,9 @@ script verifies:
      matching array of test-list.sh, and every array entry exists on disk;
   2. the comprehensive jobs consume the SSOT list: build/asan (ci.yml) and
      coverage/msan (nightly.yml) must source test-list.sh and reference the
-     UNIT_TESTS/MEMORY_TESTS arrays;
+     UNIT_TESTS/MEMORY_TESTS arrays; build must additionally reference the
+     STRESS_TESTS/ATTACK_TESTS arrays (C++17 is the only standard that runs
+     the full suite);
   3. windows-msvc (ci.yml) must source test-list.sh and reference all four
      arrays (its cmake --target line builds exactly what the arrays contain).
 
@@ -37,7 +39,7 @@ ARRAY_DIRS = {
 # workflow file -> {job: arrays that the job must reference}
 ARRAY_JOBS = {
     "ci.yml": {
-        "build": ("UNIT_TESTS", "MEMORY_TESTS"),
+        "build": ("UNIT_TESTS", "MEMORY_TESTS", "STRESS_TESTS", "ATTACK_TESTS"),
         "asan": ("UNIT_TESTS", "MEMORY_TESTS"),
         "windows-msvc": ("UNIT_TESTS", "MEMORY_TESTS", "STRESS_TESTS", "ATTACK_TESTS"),
     },

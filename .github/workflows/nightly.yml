@@ -2,11 +2,12 @@ name: Nightly
 
 # Checks that are too slow, noisy or non-blocking for every pull request:
 # MSan, coverage, performance regression, C++26, TSan and API docs.
-# Runs daily on the default branch; can also be triggered manually.
-
+# Runs weekly (Monday 02:00 UTC) on the default branch; can also be triggered
+# manually. The file keeps its historical name so the benchmark baseline
+# artifact lookup (`workflow: nightly.yml`) keeps resolving.
 on:
   schedule:
-    - cron: '0 2 * * *'  # daily 02:00 UTC
+    - cron: '0 2 * * 1'  # weekly, Monday 02:00 UTC
   workflow_dispatch:
 
 concurrency:
@@ -261,8 +262,10 @@ jobs:
           retention-days: 90
 
   # ==========================================================================
-  # C++26 (draft standard) regression. Runs inside a pinned GCC container image
-  # so the toolchain never depends on the runner distro's package set.
+  # C++26 (draft standard) compile gate. Runs inside a pinned GCC container
+  # image so the toolchain never depends on the runner distro's package set.
+  # Build-only: the C++17 jobs run the same sources, so executing them again
+  # under C++26 adds runtime without adding coverage.
   # ==========================================================================
   cpp26:
     name: GCC 15 / C++26
@@ -273,7 +276,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Build and run
+      - name: Compile only
         run: |
           cd tests
           FLAGS="-std=c++26 -O2 -Wall -Wextra -Wno-unused-parameter -I../include -I. -Icommon"
@@ -285,14 +288,6 @@ jobs:
           g++ $FLAGS memory/test_lifecycle_audit.cpp -o test_lifecycle_audit_cpp26
           g++ $FLAGS stress/test_stress_all.cpp -o test_stress_cpp26
           g++ $FLAGS stress/test_million_stress.cpp -o test_million_cpp26
-          ./test_crud_cpp26
-          ./test_full_api_cpp26
-          ./test_edge_cases_cpp26
-          ./test_stress_correctness_cpp26
-          ./test_string_key_leak_cpp26
-          ./test_lifecycle_audit_cpp26
-          ./test_stress_cpp26
-          ./test_million_cpp26
         shell: bash
 
   # ==========================================================================

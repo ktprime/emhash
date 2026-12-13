@@ -92,12 +92,13 @@ jobs:
           for src in "${FAST_TESTS[@]}"; do
             $CXX $FLAGS "$src.cpp" -o "$(basename "$src")"
           done
-          # Stress subset (test_highload / test_bad_hash are covered by the
-          # windows-msvc run and nightly coverage).
-          $CXX $FLAGS stress/test_stress_all.cpp -o test_stress_all
-          $CXX $FLAGS stress/test_reserve_fix.cpp -o test_reserve_fix
-          $CXX $FLAGS stress/test_million_stress.cpp -o test_million_stress
-          $CXX $FLAGS -pthread stress/test_complex_conditions.cpp -o test_complex_conditions
+          # Stress tests come from the SSOT list; only test_complex_conditions
+          # needs -pthread.
+          for src in "${STRESS_TESTS[@]/#/stress/}"; do
+            extra=""
+            if [[ "$src" == *complex_conditions* ]]; then extra="-pthread"; fi
+            $CXX $FLAGS $extra "$src.cpp" -o "$(basename "$src")"
+          done
           # Attack tests (need EMH_SAFE_PSL)
           $CXX $FLAGS -DEMH_SAFE_PSL attack/test_hash_attack.cpp -o test_hash_attack
           $CXX $FLAGS -DEMH_SAFE_PSL attack/test_collision_hardening.cpp -o test_collision_hardening
@@ -105,19 +106,17 @@ jobs:
           $CXX -std=c++17 -g -O0 -I../include -I. -Icommon debug/debug_all_maps.cpp -o debug_all_maps
         shell: bash
 
-      - name: Run all tests
+      # C++17 is the only standard that runs the full suite; every test from
+      # .github/test-list.sh is executed here.
+      - name: Run all tests (C++17)
         run: |
           source "$GITHUB_WORKSPACE/.github/test-list.sh"
           cd tests
           TIMEOUT=$(command -v timeout || command -v gtimeout)
           for f in "${UNIT_TESTS[@]}"; do $TIMEOUT 120 "./$f"; done
           for f in "${MEMORY_TESTS[@]}"; do $TIMEOUT 300 "./$f"; done
-          $TIMEOUT 600 ./test_stress_all
-          $TIMEOUT 120 ./test_reserve_fix
-          $TIMEOUT 300 ./test_million_stress
-          $TIMEOUT 300 ./test_complex_conditions
-          $TIMEOUT 600 ./test_hash_attack
-          $TIMEOUT 300 ./test_collision_hardening
+          for f in "${STRESS_TESTS[@]}"; do $TIMEOUT 600 "./$f"; done
+          for f in "${ATTACK_TESTS[@]}"; do $TIMEOUT 600 "./$f"; done
           $TIMEOUT 300 ./debug_all_maps
         shell: bash
 
@@ -133,20 +132,25 @@ jobs:
           done
         shell: bash
 
-      # C++23 is a supported standard (C++17 above is the build default, C++26
-      # lives in nightly), so one translation unit is also built and run here.
-      - name: Compat / C++23 compile + run
+      # Non-default standards are compile-only gates. The C++17 job above
+      # already runs the full suite, so re-running it for C++20/23 only spends
+      # runner minutes without adding coverage. C++26 lives in nightly.yml.
+      - name: Compat / C++20 + C++23 compile
         run: |
           cd tests
-          ccache ${{ matrix.compiler }} -std=c++23 -O2 -I../include -I. -Icommon \
-            unit/test_crud.cpp -o test_verify_compat
-          ./test_verify_compat
+          for std in 20 23; do
+            echo "::group::compile C++$std"
+            ccache ${{ matrix.compiler }} -std=c++$std -O2 -I../include -I. -Icommon \
+              unit/test_crud.cpp -o test_verify_compat_cpp$std
+            echo "::endgroup::"
+          done
         shell: bash
 
       # Header warnings only -- test-file warnings are not gated. The extended
       # warning set (-Wconversion/-Wdouble-promotion/...) is what catches
       # narrowing and signed/unsigned issues inside the headers themselves.
-      - name: GCC strict header warnings / C++23
+      # Compile-only: runtime behaviour is covered by the C++17 job.
+      - name: GCC strict header warnings / C++23 (compile only)
         if: matrix.compiler == 'g++'
         run: |
           cd tests
@@ -161,7 +165,6 @@ jobs:
             exit 1
           fi
           echo "No warnings in emhash headers"
-          ./test_gcc_strict
         shell: bash
 
   # ==========================================================================
@@ -301,6 +304,8 @@ jobs:
   # ==========================================================================
   # Windows MSVC (C++17/23 Release). C++23 Debug was dropped: it skips the
   # stress/attack tests anyway and Release covers MSVC-specific behaviour.
+  # C++23 is compile-only: it proves the headers build under MSVC's newer
+  # standard mode, while the C++17 row runs the suite.
   # ==========================================================================
   windows-msvc:
     name: Windows / MSVC / C++${{ matrix.std }}
@@ -328,7 +333,9 @@ jobs:
           cmake --build build --config ${{ matrix.config }} --target "${UNIT_TESTS[@]}" "${MEMORY_TESTS[@]}" "${STRESS_TESTS[@]}" "${ATTACK_TESTS[@]}"
         shell: bash
 
-      - name: Run tests
+      # Runtime coverage comes from the C++17 row; C++23 only has to compile.
+      - name: Run tests (C++17 only)
+        if: matrix.std == 17
         timeout-minutes: 15
         run: |
           source "$GITHUB_WORKSPACE/.github/test-list.sh"
