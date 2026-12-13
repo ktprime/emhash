@@ -87,13 +87,16 @@ EMH_SIMD_INLINE void _mm_store_si128(__m128i* p, __m128i a) {
 }
 
 // Compare packed 8-bit integers for equality (0xFF per matching lane).
+// vceqq_s8 returns uint8x16_t, so the result must go through the unsigned
+// reinterpret: GCC's arm_neon.h has no implicit vector conversions, unlike
+// clang, and vreinterpretq_s64_s8 only takes int8x16_t.
 EMH_SIMD_INLINE __m128i _mm_cmpeq_epi8(__m128i a, __m128i b) {
-    return vreinterpretq_s64_s8(vceqq_s8(vreinterpretq_s8_s64(a), vreinterpretq_s8_s64(b)));
+    return vreinterpretq_s64_u8(vceqq_s8(vreinterpretq_s8_s64(a), vreinterpretq_s8_s64(b)));
 }
 
 // Compare packed signed 8-bit integers for greater-than (0xFF per true lane).
 EMH_SIMD_INLINE __m128i _mm_cmpgt_epi8(__m128i a, __m128i b) {
-    return vreinterpretq_s64_s8(vcgtq_s8(vreinterpretq_s8_s64(a), vreinterpretq_s8_s64(b)));
+    return vreinterpretq_s64_u8(vcgtq_s8(vreinterpretq_s8_s64(a), vreinterpretq_s8_s64(b)));
 }
 
 // Collect the MSB of each of the 16 bytes into a 16-bit mask.
