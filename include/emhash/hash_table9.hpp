@@ -1,4 +1,4 @@
-// version 0.1.0
+// File revision: 0.1.0 (not the emhash library release version; see VERSION)
 // https://github.com/ktprime/emhash/blob/master/hash_table9.hpp
 //
 // Licensed under the MIT License <http://opensource.org/licenses/MIT>.
@@ -795,6 +795,21 @@ public:
         return it == end() ? std::make_pair(it, it) : std::make_pair(it, it + 1);
     }
 
+    /// Heterogeneous equal_range: emhash maps keep at most one element per key.
+    template <typename K, typename = std::enable_if_t<!std::is_same_v<std::decay_t<K>, key_type>>,
+              typename = std::enable_if_t<std::is_invocable_v<const hasher&, const K&>>>
+    [[nodiscard]] std::pair<iterator, iterator> equal_range(const K& key) {
+        auto it = find(key);
+        return it == end() ? std::make_pair(it, it) : std::make_pair(it, it + 1);
+    }
+
+    template <typename K, typename = std::enable_if_t<!std::is_same_v<std::decay_t<K>, key_type>>,
+              typename = std::enable_if_t<std::is_invocable_v<const hasher&, const K&>>>
+    [[nodiscard]] std::pair<const_iterator, const_iterator> equal_range(const K& key) const {
+        auto it = find(key);
+        return it == end() ? std::make_pair(it, it) : std::make_pair(it, it + 1);
+    }
+
 #ifndef EMH_NO_NONSTD_API
     [[nodiscard]] mapped_type* try_get(const key_type& key) {
         auto it = find(key);
@@ -802,6 +817,20 @@ public:
     }
 
     [[nodiscard]] const mapped_type* try_get(const key_type& key) const {
+        auto it = find(key);
+        return it == end() ? nullptr : &it->second;
+    }
+
+    template <typename K, typename = std::enable_if_t<!std::is_same_v<std::decay_t<K>, key_type>>,
+              typename = std::enable_if_t<std::is_invocable_v<const hasher&, const K&>>>
+    [[nodiscard]] mapped_type* try_get(const K& key) {
+        auto it = find(key);
+        return it == end() ? nullptr : &it->second;
+    }
+
+    template <typename K, typename = std::enable_if_t<!std::is_same_v<std::decay_t<K>, key_type>>,
+              typename = std::enable_if_t<std::is_invocable_v<const hasher&, const K&>>>
+    [[nodiscard]] const mapped_type* try_get(const K& key) const {
         auto it = find(key);
         return it == end() ? nullptr : &it->second;
     }
@@ -815,6 +844,26 @@ public:
     }
 
     const mapped_type& at(const key_type& key) const {
+        auto it = find(key);
+        if (it == end())
+            throw std::out_of_range("emhash9::HashMap::at");
+        return it->second;
+    }
+
+    /// Heterogeneous `at`: enabled when the hasher accepts K; equality is
+    /// checked through eq_key() without materialising a KeyT when possible.
+    template <typename K, typename = std::enable_if_t<!std::is_same_v<std::decay_t<K>, key_type>>,
+              typename = std::enable_if_t<std::is_invocable_v<const hasher&, const K&>>>
+    mapped_type& at(const K& key) {
+        auto it = find(key);
+        if (it == end())
+            throw std::out_of_range("emhash9::HashMap::at");
+        return it->second;
+    }
+
+    template <typename K, typename = std::enable_if_t<!std::is_same_v<std::decay_t<K>, key_type>>,
+              typename = std::enable_if_t<std::is_invocable_v<const hasher&, const K&>>>
+    const mapped_type& at(const K& key) const {
         auto it = find(key);
         if (it == end())
             throw std::out_of_range("emhash9::HashMap::at");
@@ -1160,12 +1209,16 @@ private:
     [[nodiscard]] static EMH9_FORCEINLINE uint64_t hash_of(const H& hash_fn, const K& key) {
         if constexpr (std::is_same_v<std::decay_t<K>, KeyT>)
             return static_cast<uint64_t>(hash_fn(key));
+        else if constexpr (std::is_invocable_v<const H&, const K&>)
+            return static_cast<uint64_t>(hash_fn(key));
         else
             return static_cast<uint64_t>(hash_fn(static_cast<KeyT>(key)));
     }
 
     template <typename K> [[nodiscard]] EMH9_FORCEINLINE bool eq_key(const KeyT& stored, const K& key) const {
         if constexpr (std::is_same_v<std::decay_t<K>, KeyT>)
+            return _key_equal(stored, key);
+        else if constexpr (std::is_invocable_v<const EqT&, const KeyT&, const K&>)
             return _key_equal(stored, key);
         else
             return _key_equal(stored, static_cast<KeyT>(key));

@@ -1,5 +1,5 @@
 // LICENSE:
-// version 1.1.0
+// File revision: 1.1.0 (not the emhash library release version; see VERSION)
 // https://github.com/ktprime/emhash/blob/master/include/emilib/emihset3.hpp
 //
 // Licensed under the MIT License <http://opensource.org/licenses/MIT>.
@@ -81,11 +81,27 @@ constexpr static float EMH_MIN_LOAD_FACTOR = 0.25f;
 #endif
 
 #ifndef EMILIB3_SIMD_DEFINED
+#define EMILIB3_SIMD_DEFINED
 #ifndef AVX2_EHASH
 const static auto simd_empty = _mm_set1_epi8(EEMPTY);
 const static auto simd_delete = _mm_set1_epi8(EDELETE);
 const static auto simd_filled = _mm_set1_epi8(EFILLED);
+#elif defined(AVX2_EHASH)
+const static auto simd_empty = _mm256_set1_epi8(EEMPTY);
+const static auto simd_delete = _mm256_set1_epi8(EDELETE);
+const static auto simd_filled = _mm256_set1_epi8(EFILLED);
+#elif defined(AVX512_EHASH)
+const static auto simd_empty = _mm512_set1_epi8(EEMPTY);
+const static auto simd_delete = _mm512_set1_epi8(EDELETE);
+const static auto simd_filled = _mm512_set1_epi8(EFILLED);
+#endif
 
+// find filled or empty
+constexpr static uint8_t simd_bytes = sizeof(simd_empty) / sizeof(uint8_t);
+#endif
+
+#ifndef SET1_EPI8
+#ifndef AVX2_EHASH
 #define SET1_EPI8 _mm_set1_epi8
 #define SET1_EPI32 _mm_set1_epi32
 #define LOAD_EPI8 _mm_loadu_si128
@@ -93,28 +109,40 @@ const static auto simd_filled = _mm_set1_epi8(EFILLED);
 #define CMPEQ_EPI8 _mm_cmpeq_epi8
 #define CMPGT_EPI8 _mm_cmpgt_epi8
 #elif defined(AVX2_EHASH)
-const static auto simd_empty = _mm256_set1_epi8(EEMPTY);
-const static auto simd_delete = _mm256_set1_epi8(EDELETE);
-const static auto simd_filled = _mm256_set1_epi8(EFILLED);
-
 #define SET1_EPI8 _mm256_set1_epi8
 #define LOAD_EPI8 _mm256_loadu_si256
 #define MOVEMASK_EPI8 _mm256_movemask_epi8
 #define CMPEQ_EPI8 _mm256_cmpeq_epi8
 #define CMPGT_EPI8 _mm256_cmpgt_epi8
 #elif defined(AVX512_EHASH)
-const static auto simd_empty = _mm512_set1_epi8(EEMPTY);
-const static auto simd_delete = _mm512_set1_epi8(EDELETE);
-const static auto simd_filled = _mm512_set1_epi8(EFILLED);
-
 #define SET1_EPI8 _mm512_set1_epi8
 #define LOAD_EPI8 _mm512_loadu_si512
-#define MOVEMASK_EPI8 _mm512_movemask_epi8 // avx512 error
+#define MOVEMASK_EPI8 _mm512_movemask_epi8
 #define CMPEQ_EPI8 _mm512_test_epi8_mask
 #endif
+#endif
 
-// find filled or empty
-constexpr static uint8_t simd_bytes = sizeof(simd_empty) / sizeof(uint8_t);
+#ifndef EM3_SET1_EPI8
+#ifndef AVX2_EHASH
+#define EM3_SET1_EPI8 _mm_set1_epi8
+#define EM3_SET1_EPI32 _mm_set1_epi32
+#define EM3_LOAD_EPI8 _mm_load_si128
+#define EM3_MOVEMASK_EPI8 _mm_movemask_epi8
+#define EM3_CMPEQ_EPI8 _mm_cmpeq_epi8
+#define EM3_CMPGT_EPI8 _mm_cmpgt_epi8
+#elif defined(AVX2_EHASH)
+#define EM3_SET1_EPI8 _mm256_set1_epi8
+#define EM3_LOAD_EPI8 _mm256_load_si256
+#define EM3_MOVEMASK_EPI8 _mm256_movemask_epi8
+#define EM3_CMPEQ_EPI8 _mm256_cmpeq_epi8
+#define EM3_CMPGT_EPI8 _mm256_cmpgt_epi8
+#elif defined(AVX512_EHASH)
+#define EM3_SET1_EPI8 _mm512_set1_epi8
+#define EM3_LOAD_EPI8 _mm512_load_si512
+#define EM3_MOVEMASK_EPI8 _mm512_movemask_epi8
+#define EM3_CMPEQ_EPI8 _mm512_test_epi8_mask
+#define EM3_CMPGT_EPI8 _mm512_cmpgt_epi8
+#endif
 #endif
 
 #ifndef EMILIB3_CTZ_DEFINED

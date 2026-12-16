@@ -72,7 +72,12 @@ EMH_COMPILES(has_try_set, std::declval<M&>().try_set(std::declval<const typename
 EMH_COMPILES(has_emplace_hint, std::declval<M&>().emplace_hint(std::declval<M&>().begin(), 0, 1));
 EMH_COMPILES(has_merge, std::declval<M&>().merge(std::declval<M&>()));
 EMH_COMPILES(has_hetero_find, std::declval<M&>().find(std::declval<const std::string_view&>()));
+EMH_COMPILES(has_hetero_at, std::declval<M&>().at(std::declval<const std::string_view&>()));
+EMH_COMPILES(has_hetero_equal_range, std::declval<M&>().equal_range(std::declval<const std::string_view&>()));
 EMH_COMPILES(has_hetero_erase, std::declval<M&>().erase(std::declval<const std::string_view&>()));
+EMH_COMPILES(has_hetero_ptr_try_get, std::declval<M&>().try_get(std::declval<const std::string_view&>()));
+EMH_COMPILES(has_hetero_ref_try_get, std::declval<M&>().try_get(std::declval<const std::string_view&>(),
+                                                                std::declval<typename M::mapped_type&>()));
 EMH_COMPILES(has_ptr_try_get, std::declval<M&>().try_get(0));
 EMH_COMPILES(has_hash, std::declval<const M&>().hash(0));
 EMH_COMPILES(has_find_with_hash, std::declval<M&>().find_with_hash(0, uint64_t{0}));
@@ -109,6 +114,15 @@ struct bidirectional_iterator<M, std::void_t<iter_category_t<M>>>
 // operands before C++20).
 struct FalsePred {
     template <typename T> bool operator()(const T&) const { return false; }
+};
+
+// Transparent string hasher used by the heterogeneous matrix below. It
+// accepts both std::string and std::string_view, so a failed invocation also
+// catches implementations that still force a KeyT conversion in their hash.
+struct TransparentStringHash {
+    using is_transparent = void;
+    size_t operator()(const std::string& s) const noexcept { return std::hash<std::string>{}(s); }
+    size_t operator()(const std::string_view& sv) const noexcept { return std::hash<std::string_view>{}(sv); }
 };
 EMH_COMPILES(has_erase_if, std::declval<M&>().erase_if(std::declval<FalsePred>()));
 
@@ -460,9 +474,9 @@ TEST_CASE("API contract: extended deviations (try_set/set_get/try_get/hetero)") 
     static_assert(!has_hetero_erase<map5<std::string, int, emhash8::string_hash>>::value,
                   "emhash5 has no heterogeneous erase even with a transparent hasher (documented)");
 
-    // heterogeneous lookup side is uniform: with a transparent hasher+equality
-    // every implementation's open-template find/contains/count/at compile for
-    // string_view keys (emilib4 explicitly pinned - README documents this).
+    // heterogeneous lookup side is uniform for find/contains/count: with a
+    // compatible hasher+equality every implementation's open templates compile
+    // for string_view keys (emilib4 explicitly pinned by the runtime matrix).
     struct TransparentHash {
         using is_transparent = void;
         size_t operator()(const std::string& s) const noexcept { return std::hash<std::string>{}(s); }
@@ -504,6 +518,116 @@ TEST_CASE("API contract: extended deviations (try_set/set_get/try_get/hetero)") 
     // emilib2 set gained the range constructor (emilib3 already had it)
     static_assert(has_range_ctor<iset2<int>>::value && has_range_ctor<iset3<int>>::value,
                   "emilib sets must provide the (first, last) range constructor");
+    CHECK(true);
+}
+
+TEST_CASE("API contract: heterogeneous lookup matrix") {
+    using H5 = emhash5::HashMap<std::string, int, TransparentStringHash, std::equal_to<>>;
+    using H6 = emhash6::HashMap<std::string, int, TransparentStringHash, std::equal_to<>>;
+    using H7 = emhash7::HashMap<std::string, int, TransparentStringHash, std::equal_to<>>;
+    using H8 = emhash8::HashMap<std::string, int, emhash8::string_hash, std::equal_to<>>;
+    using H9 = emhash9::HashMap<std::string, int, emhash9::string_hash, std::equal_to<>>;
+    using I1 = emilib::HashMap<std::string, int, TransparentStringHash, std::equal_to<>>;
+    using I2 = emilib2::HashMap<std::string, int, TransparentStringHash, std::equal_to<>>;
+    using I3 = emilib3::HashMap<std::string, int, TransparentStringHash, std::equal_to<>>;
+    using I4 = emilib4::HashMap<std::string, int, TransparentStringHash, std::equal_to<>>;
+
+    // find/contains/count: open templates on all nine maps.
+#define EMH_HETERO_FIND_ROW(M)                                                                                         \
+    static_assert(has_hetero_find<M>::value, #M " must accept string_view in find");                                   \
+    static_assert(                                                                                                     \
+        std::is_same<decltype(std::declval<M&>().contains(std::declval<const std::string_view&>())), bool>::value,     \
+        #M " must accept string_view in contains");                                                                    \
+    static_assert(std::is_convertible<decltype(std::declval<M&>().count(std::declval<const std::string_view&>())),     \
+                                      size_t>::value,                                                                  \
+                  #M " must accept string_view in count")
+    EMH_HETERO_FIND_ROW(H5);
+    EMH_HETERO_FIND_ROW(H6);
+    EMH_HETERO_FIND_ROW(H7);
+    EMH_HETERO_FIND_ROW(H8);
+    EMH_HETERO_FIND_ROW(H9);
+    EMH_HETERO_FIND_ROW(I1);
+    EMH_HETERO_FIND_ROW(I2);
+    EMH_HETERO_FIND_ROW(I3);
+    EMH_HETERO_FIND_ROW(I4);
+#undef EMH_HETERO_FIND_ROW
+
+    // at(): emhash5-9 and emilib1-4 all accept a compatible key now.
+#define EMH_HETERO_AT_ROW(M) static_assert(has_hetero_at<M>::value, #M " must accept string_view in at")
+    EMH_HETERO_AT_ROW(H5);
+    EMH_HETERO_AT_ROW(H6);
+    EMH_HETERO_AT_ROW(H7);
+    EMH_HETERO_AT_ROW(H8);
+    EMH_HETERO_AT_ROW(H9);
+    EMH_HETERO_AT_ROW(I1);
+    EMH_HETERO_AT_ROW(I2);
+    EMH_HETERO_AT_ROW(I3);
+    EMH_HETERO_AT_ROW(I4);
+#undef EMH_HETERO_AT_ROW
+
+    // erase(key): constrained heterogeneous forms on emhash8/9; emhash6/7's
+    // open template also accepts compatible keys. emhash5 and emilib1-4 are
+    // exact-key only.
+    static_assert(!has_hetero_erase<H5>::value, "map5 has no heterogeneous erase");
+    static_assert(has_hetero_erase<H6>::value, "map6 erase is an open template (documented limitation)");
+    static_assert(has_hetero_erase<H7>::value, "map7 erase is an open template (documented limitation)");
+    static_assert(has_hetero_erase<H8>::value, "map8 must keep heterogeneous erase");
+    static_assert(has_hetero_erase<H9>::value, "map9 must keep heterogeneous erase");
+    static_assert(has_hetero_equal_range<H9>::value, "map9 must keep heterogeneous equal_range");
+    static_assert(!has_hetero_erase<I1>::value && !has_hetero_erase<I2>::value && !has_hetero_erase<I3>::value &&
+                      !has_hetero_erase<I4>::value,
+                  "emilib maps take the exact key_type in erase(key)");
+
+    // Pointer-form try_get is available on emhash8/9 and emilib1-4. The
+    // bool+out form is exact-key on emhash5-7 and templated on emhash8.
+    static_assert(!has_hetero_ptr_try_get<H5>::value && !has_hetero_ptr_try_get<H6>::value &&
+                      !has_hetero_ptr_try_get<H7>::value,
+                  "map5-7 only have exact-key try_get(key, out)");
+    static_assert(!has_hetero_ref_try_get<H5>::value && !has_hetero_ref_try_get<H6>::value &&
+                      !has_hetero_ref_try_get<H7>::value,
+                  "map5-7 bool+out try_get takes const key_type& (documented)");
+    static_assert(has_hetero_ref_try_get<H8>::value, "map8 accepts a compatible key in try_get(key, out)");
+    static_assert(has_hetero_ptr_try_get<H8>::value && has_hetero_ptr_try_get<H9>::value,
+                  "map8/9 must accept string_view in pointer-form try_get");
+    static_assert(has_hetero_ptr_try_get<I1>::value && has_hetero_ptr_try_get<I2>::value &&
+                      has_hetero_ptr_try_get<I3>::value && has_hetero_ptr_try_get<I4>::value,
+                  "emilib1-4 must accept string_view in pointer-form try_get");
+
+    // Runtime check: the heterogeneous path must find and erase the same
+    // elements, not merely compile through a temporary KeyT.
+    H9 h9;
+    CHECK(h9.emplace("alpha", 1).second);
+    CHECK(h9.emplace("beta", 2).second);
+    CHECK(h9.at(std::string_view("alpha")) == 1);
+    auto er = h9.equal_range(std::string_view("beta"));
+    REQUIRE(er.first != h9.end());
+    CHECK(er.first->second == 2);
+    CHECK(++er.first == er.second);
+    CHECK(h9.contains(std::string_view("beta")));
+    CHECK(h9.erase(std::string_view("alpha")) == 1);
+    CHECK(h9.find(std::string_view("alpha")) == h9.end());
+
+    H6 h6;
+    CHECK(h6.emplace("alpha", 1).second);
+    CHECK(h6.at(std::string_view("alpha")) == 1);
+    CHECK(h6.erase(std::string_view("alpha")) == 1);
+    CHECK(h6.empty());
+
+    // Negative SFINAE: a hasher that only accepts the exact key_type must not
+    // expose emhash9's heterogeneous lookup/at/erase/equal_range overloads,
+    // even though std::string_view could explicitly convert to std::string.
+    using H9ExactHash = emhash9::HashMap<std::string, int, std::hash<std::string>, std::equal_to<>>;
+    static_assert(!has_hetero_find<H9ExactHash>::value, "map9 find must be constrained by hasher invocability");
+    static_assert(!has_hetero_at<H9ExactHash>::value, "map9 at must be constrained by hasher invocability");
+    static_assert(!has_hetero_erase<H9ExactHash>::value, "map9 erase must be constrained by hasher invocability");
+    static_assert(!has_hetero_equal_range<H9ExactHash>::value,
+                  "map9 equal_range must be constrained by hasher invocability");
+
+    // emhash8 requires BOTH hash and equality to opt into transparency.
+    using OpaqueEq8 = emhash8::HashMap<std::string, int, emhash8::string_hash, std::equal_to<std::string>>;
+    static_assert(!has_hetero_erase<OpaqueEq8>::value,
+                  "map8 heterogeneous erase requires an is_transparent equality comparator");
+
     CHECK(true);
 }
 

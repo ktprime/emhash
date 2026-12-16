@@ -1,5 +1,5 @@
 // emhash7::HashMap for C++17/20
-// version 2.2.6
+// File revision: 2.2.6 (not the emhash library release version; see VERSION)
 // https://github.com/ktprime/emhash/blob/master/hash_table7.hpp
 //
 // Licensed under the MIT License <http://opensource.org/licenses/MIT>.
@@ -26,7 +26,7 @@
 
 /// @file hash_table7.hpp
 /// @brief No-tombstone linked-bucket open addressing hash map (emhash7)
-/// @version 2.2.6
+/// @note File revision 2.2.6; the library release version is in emhash/version.hpp
 /// @copyright Copyright (c) 2020-2026 Huang Yuanbing
 
 // From
@@ -995,14 +995,14 @@ public:
         return {this, find_filled_hash(key, key_hash)};
     }
 
-    template <typename Key = KeyT> ValueT& at(const KeyT& key) {
+    template <typename Key = KeyT> ValueT& at(const Key& key) {
         const auto bucket = find_filled_bucket(key);
         if (bucket == _num_buckets)
             throw std::out_of_range("emhash7::at(): key not found");
         return EMH_VAL(_pairs, bucket);
     }
 
-    template <typename Key = KeyT> const ValueT& at(const KeyT& key) const {
+    template <typename Key = KeyT> const ValueT& at(const Key& key) const {
         const auto bucket = find_filled_bucket(key);
         if (bucket == _num_buckets)
             throw std::out_of_range("emhash7::at(): key not found");
@@ -1833,6 +1833,8 @@ private:
     template <typename K> EMH_INLINE bool eq_key(const K& key, const KeyT& stored) const {
         if constexpr (std::is_same<std::decay_t<K>, KeyT>::value) {
             return _eq(key, stored);
+        } else if constexpr (std::is_invocable_v<const EqT&, const KeyT&, const K&>) {
+            return _eq(stored, key);
         } else {
             return _eq(static_cast<KeyT>(key), stored);
         }
@@ -1845,7 +1847,7 @@ private:
 #elif EMH_IDENTITY_HASH
             return static_cast<size_type>(key + (key >> 24));
 #else
-            return static_cast<size_type>(_hasher(static_cast<KeyT>(key)));
+            return static_cast<size_type>(_hasher(key));
 #endif
         } else if constexpr (std::is_same<K, std::string>::value) {
             EMH_MSAN_UNPOISON(&key, sizeof(key));
