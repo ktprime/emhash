@@ -26,6 +26,11 @@ jobs:
       - name: Generate amalgamated header
         run: bash scripts/amalgamate.sh ${{ steps.version.outputs.VERSION }}
 
+      - name: Generate SHA256 checksum
+        run: |
+          (cd dist && sha256sum emhash.hpp > emhash.hpp.sha256)
+          cat dist/emhash.hpp.sha256
+
       - name: Create Release
         uses: softprops/action-gh-release@v3
         with:
@@ -34,5 +39,14 @@ jobs:
           draft: false
           prerelease: ${{ contains(github.ref_name, '-rc') || contains(github.ref_name, '-beta') || contains(github.ref_name, '-alpha') }}
           generate_release_notes: true
+          body: |
+            ## Amalgamated header
+
+            `emhash.hpp` is the single-header distribution. Verify the download with:
+
+            ```bash
+            sha256sum -c emhash.hpp.sha256
+            ```
           files: |
             dist/emhash.hpp
+            dist/emhash.hpp.sha256

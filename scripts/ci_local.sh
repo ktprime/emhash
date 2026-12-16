@@ -1,8 +1,14 @@
 #!/usr/bin/env bash
+# Build and run the fast (unit + memory) CI tests locally.
+# Usage: bash scripts/ci_local.sh [compiler]
 set +e
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-cd "$SCRIPT_DIR/../tests" || exit 1
+ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+cd "$ROOT_DIR/tests" || exit 1
 CXX="${1:-g++-16}"
+
+# Use the same test list as CI; paths are relative to tests/.
+source "$ROOT_DIR/.github/test-list.sh"
 
 # BOM guard: a UTF-8 BOM sneaks in via IDE saves and breaks g++ builds outright
 # ("'...' does not name a type" at the header's line 1). Fail fast with a
@@ -24,15 +30,15 @@ echo "=== Building with $CXX ==="
 FLAGS="-std=c++17 -O2 -I../include -I. -Icommon"
 failed=0
 total=0
-# Glob unit/*.cpp so a newly added test is picked up without editing this file
-# (tests/CMakeLists.txt registers the same set via file(GLOB)).
-for f in unit/*.cpp; do
-    bn=$(basename "$f" .cpp)
+built=()
+for src in "${FAST_TESTS[@]}"; do
+    bn=$(basename "$src" .cpp)
     total=$((total+1))
-    if $CXX $FLAGS "$f" -o "/tmp/${CXX}_${bn}" 2>/tmp/build_err_${CXX}_${bn}.txt; then
+    if $CXX $FLAGS "$src.cpp" -o "/tmp/${CXX}_${bn}" 2>/tmp/build_err_${CXX}_${bn}.txt; then
         echo "  OK  $bn"
+        built+=("$bn")
     else
-        echo "  FAIL $bn"
+        echo "  FAIL $bn ($src.cpp)"
         tail -3 /tmp/build_err_${CXX}_${bn}.txt
         failed=$((failed+1))
     fi
@@ -40,19 +46,25 @@ done
 echo "=== Build: $((total-failed))/$total succeeded, $failed failed ==="
 
 echo ""
-echo "=== Running unit tests ==="
+echo "=== Running unit + memory tests ==="
 runned=0
-for f in unit/*.cpp; do
-    bn=$(basename "$f" .cpp)
+run_failed=0
+for src in "${FAST_TESTS[@]}"; do
+    bn=$(basename "$src" .cpp)
     runned=$((runned+1))
     exe="/tmp/${CXX}_${bn}"
     if [ -x "$exe" ]; then
-        if timeout 120 "$exe" >/tmp/run_${CXX}_${bn}.log 2>&1; then
+        if timeout 180 "$exe" >/tmp/run_${CXX}_${bn}.log 2>&1; then
             echo "  PASS $bn"
         else
-            echo "  FAIL $bn (exit=$?)"
+            rc=$?
+            echo "  FAIL $bn (exit=$rc)"
             tail -5 /tmp/run_${CXX}_${bn}.log
+            run_failed=$((run_failed+1))
         fi
+    else
+        echo "  SKIP $bn (build failed)"
     fi
 done
-echo "=== Ran $runned tests ==="
+echo "=== Ran $runned tests, $run_failed failed ==="
+exit $((failed != 0 || run_failed != 0))

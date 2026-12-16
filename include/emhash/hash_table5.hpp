@@ -1,5 +1,5 @@
 // emhash5::HashMap for C++17/20
-// version 2.1.2
+// File revision: 2.1.2 (not the emhash library release version; see VERSION)
 // https://github.com/ktprime/emhash/blob/master/hash_table5.hpp
 //
 // Licensed under the MIT License <http://opensource.org/licenses/MIT>.
@@ -26,7 +26,7 @@
 
 /// @file hash_table5.hpp
 /// @brief Three-way hybrid open addressing hash map (emhash5)
-/// @version 2.1.2
+/// @note File revision 2.1.2; the library release version is in emhash/version.hpp
 /// @copyright Copyright (c) 2019-2026 Huang Yuanbing
 
 #pragma once

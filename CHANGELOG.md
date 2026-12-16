@@ -9,10 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - `emhash3::HashSet`: bucket metadata was stored in a never-constructed `std::pair<KeyT, size_type>`, so GCC's lifetime DSE (`-O1` and above) discarded the metadata stores and every string-key lookup/erase missed. Buckets now keep the key in aligned raw storage that is constructed only while the slot is live. `rehash()` was rebuilt as a single placement pass (the old two-pass scheme parked deferred buckets in the metadata of buckets not yet visited), and `insert_unique()` now uses an empty main slot before falling back to the collision area.
+- `emilib3`: including `emihset3.hpp` before `emihmap3.hpp` caused redefinitions of `EMH_DEFAULT_LOAD_FACTOR`, `simd_empty/delete/filled` and `simd_bytes`; shared state/SIMD constants and macro definitions are now guarded independently of include order.
 
 ### Added
+- CTest category labels (`unit`/`memory`/`stress`/`attack`) and per-test timeouts; `quick_test`/`stress_test`/`attack_test` now select by label instead of name regex
+- Google Benchmark coverage for emhash9, emilib4, emilib2/3 sets and emhash9 string keys; nightly runs 3 repetitions, records commit/compiler/CPU metadata and compares per-benchmark medians via `scripts/compare_benchmark.py` with a 20%/5% noise floor
 - `tests/unit/test_lru.cpp`: CRUD, iteration, copy/move, capacity eviction and TTL expiry for `lru_size.hpp`/`lru_time.hpp`, registered in `.github/test-list.sh` and the nightly coverage report
 - `emhash3::HashSet` joined the shared integer and string set test matrices, including `insert_unique`
+- `tests/unit/test_api_contract.cpp`: per-implementation heterogeneous `find`/`at`/`erase`/`try_get` compile matrix plus runtime emhash6/9 checks; new emhash3 non-trivial-key lifetime, emhash9 iterator-erase and emilib4 lifecycle tests
+- `scripts/check_header_self_containment.sh`: every public header compiles standalone, supported map/set headers compile in forward and reverse include order, and the `EMH_MAP1_APPEND_ONLY` / `EMILIB1_META32` opt-in variants compile and run; wired into the CI registration job
+- Release artifacts now include `emhash.hpp.sha256`; `scripts/ci_local.sh` runs the same unit+memory list as CI via `.github/test-list.sh`, and `check_ci_registration.py` verifies that each job actually expands the arrays in build/run loops or CMake targets
+
+### Changed
+- emhash6/7 `at(key)` now forwards its template parameter to the lookup instead of taking `key_type`; emhash6/7 hashing/equality use a compatible key directly when the hasher/equality accepts it, and emhash9 adds heterogeneous `at`/`equal_range`/pointer-form `try_get` plus direct-hash/equality paths. README and `docs/api.md` now describe the actual per-map matrix
+- `WITH_BENCHMARKS` optimization flags are target-scoped to benchmark executables, so enabling benchmarks no longer forces LTO/`-march=native`/`/arch:AVX2` on examples and tests; examples link `emhash::emhash`
+- emilib3 map/set shared SIMD constants and macro guards no longer depend on include order (`emihset3.hpp` before `emihmap3.hpp` previously failed to compile); emhash `EMH_LIKELY`/`EMH_ASSUME` definitions respect existing emilib definitions in mixed-TU builds
+- `emihmap1d.hpp`/`emihmap1m.hpp` are explicitly marked experimental/unsupported and documented as omitted from the amalgamated header
 
 ## [1.4.1] - 2026-12-12
 

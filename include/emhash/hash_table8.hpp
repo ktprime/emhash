@@ -1,4 +1,4 @@
-// version 1.7.4
+// File revision: 1.7.4 (not the emhash library release version; see VERSION)
 // https://github.com/ktprime/emhash/blob/master/hash_table8.hpp
 //
 // Licensed under the MIT License <http://opensource.org/licenses/MIT>.
@@ -25,7 +25,7 @@
 
 /// @file hash_table8.hpp
 /// @brief Split-index + dense-pairs open addressing hash map (emhash8)
-/// @version 1.7.4
+/// @note File revision 1.7.4; the library release version is in emhash/version.hpp
 /// @copyright Copyright (c) 2021-2026 Huang Yuanbing
 
 #pragma once

@@ -1,7 +1,11 @@
 # vcpkg port for emhash
 
-This directory contains the vcpkg port definition for emhash.
-To submit to vcpkg-registry, copy this directory to `ports/emhash/` in the vcpkg repo.
+This directory contains the vcpkg port definition for emhash. It is the
+maintenance copy used to prepare updates; merging changes here does **not**
+publish the port. To submit or update the official package, copy this directory
+to `ports/emhash/` in the [vcpkg](https://github.com/microsoft/vcpkg) repository
+and open a PR against the upstream registry after completing the checklist
+below.
 
 ## Usage (local overlay)
 

@@ -1,5 +1,5 @@
 // LICENSE:
-// version 1.2.0
+// File revision: 1.2.0 (not the emhash library release version; see VERSION)
 // https://github.com/ktprime/emhash/blob/master/include/emilib/emihmap1.hpp
 //
 // Licensed under the MIT License <http://opensource.org/licenses/MIT>.
@@ -26,9 +26,16 @@
 
 #pragma once
 
-// Opt-in variant of emihmap1 (EMILIB1_META32) with a 32B metadata word per 16-slot group:
-// all 16 slots are usable (no in-group probe-bound byte) and the overflow bookkeeping lives
-// next to the states instead of in separate arrays.
+// Opt-in experimental variant of emihmap1 (EMILIB1_META32) with a 32B metadata
+// word per 16-slot group: all 16 slots are usable (no in-group probe-bound
+// byte) and the overflow bookkeeping lives next to the states instead of in
+// separate arrays.
+//
+// EXPERIMENTAL / UNSUPPORTED: no dedicated correctness or performance gate in
+// CI and no stability guarantee. It is installed with the public emilib tree
+// but deliberately omitted from the amalgamated header; define
+// EMILIB1_META32 to make emihmap1.hpp select it. Production users should use
+// the default emihmap1.hpp implementation.
 //
 // The 32B metadata layout is inspired by indivi::containers (MIT License); this header is
 // maintained in-tree and is not a vendored copy of that project.

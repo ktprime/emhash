@@ -1,4 +1,4 @@
-// version 1.3.3
+// File revision: 1.3.3 (not the emhash library release version; see VERSION)
 // https://github.com/ktprime/emhash/blob/master/hash_set2.hpp
 //
 // Licensed under the MIT License <http://opensource.org/licenses/MIT>.

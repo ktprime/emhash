@@ -99,8 +99,12 @@ if(WITH_BENCHMARKS)
     set(BENCH_INCLUDES ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/thirdparty ${PROJECT_SOURCE_DIR}/bench)
     set(BENCH_DEFS -DHAVE_BOOST=1 -DABSL_HMAP=1 -DEMH_PSL=16)
 
+    # Benchmark-only tuning. These must stay target-scoped: changing
+    # CMAKE_CXX_FLAGS_* or calling add_compile_options() here would also force
+    # LTO / -march=native / /arch:AVX2 on docs/examples and tests added below.
     if(WIN32)
-        add_compile_options(/WX- /MP /Ob2 /DNDEBUG /O2 /Ot /Oi /Oy /Gy /GF /GS- /GL /arch:AVX2 /utf-8)
+        set(BENCH_COMPILE_OPTIONS
+            /WX- /MP /Ob2 /DNDEBUG /O2 /Ot /Oi /Oy /Gy /GF /GS- /GL /arch:AVX2 /utf-8)
         set(CMAKE_SUPPRESS_REGENERATION ON)
         if(CMAKE_GENERATOR MATCHES "Visual Studio")
           set_property(GLOBAL PROPERTY USE_FOLDERS ON)
@@ -120,9 +124,11 @@ if(WITH_BENCHMARKS)
         else()
             set(EMH_LTO_FLAG "-flto")
         endif()
-        set(CMAKE_CXX_FLAGS_DEBUG "-g -O0 -fno-strict-aliasing")
-        set(CMAKE_CXX_FLAGS_RELEASE "${EMH_LTO_FLAG} -DNDEBUG ${EMH_NATIVE_FLAG} -O2")
-        set(CMAKE_CXX_FLAGS "-DNDEBUG ${EMH_NATIVE_FLAG} ${CMAKE_CXX_FLAGS}")
+        set(BENCH_COMPILE_OPTIONS
+            -DNDEBUG
+            ${EMH_NATIVE_FLAG}
+            $<$<CONFIG:Release>:${EMH_LTO_FLAG} -O2>
+            $<$<CONFIG:Debug>:-g -O0 -fno-strict-aliasing>)
     endif()
 
     # Helper function to reduce boilerplate for benchmark targets
@@ -130,6 +136,7 @@ if(WITH_BENCHMARKS)
         add_executable(${name} ${PROJECT_SOURCE_DIR}/bench/${source})
         target_include_directories(${name} PRIVATE ${BENCH_INCLUDES})
         target_compile_definitions(${name} PRIVATE ${BENCH_DEFS})
+        target_compile_options(${name} PRIVATE ${BENCH_COMPILE_OPTIONS})
     endfunction()
 
     emhash_add_bench(ebench  ebench.cpp)

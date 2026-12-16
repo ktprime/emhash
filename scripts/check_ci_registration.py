@@ -6,11 +6,12 @@ script verifies:
 
   1. every tests/{unit,memory,stress,attack}/test_*.cpp is registered in the
      matching array of test-list.sh, and every array entry exists on disk;
-  2. the comprehensive jobs consume the SSOT list: build/asan (ci.yml) and
-     coverage/msan (nightly.yml) must source test-list.sh and reference the
-     UNIT_TESTS/MEMORY_TESTS arrays; build must additionally reference the
-     STRESS_TESTS/ATTACK_TESTS arrays (C++17 is the only standard that runs
-     the full suite);
+  2. the comprehensive jobs consume the SSOT list in an executable form:
+     build/asan/coverage/msan must expand the arrays in for-loops, and
+     windows-msvc must also pass them as CMake targets (merely mentioning an
+     array name in a comment or echo is not enough); build must additionally
+     reference the STRESS_TESTS/ATTACK_TESTS arrays (C++17 is the only standard
+     that runs the full suite);
   3. windows-msvc (ci.yml) must source test-list.sh and reference all four
      arrays (its cmake --target line builds exactly what the arrays contain).
 
@@ -36,7 +37,7 @@ ARRAY_DIRS = {
     "ATTACK_TESTS": "attack",
 }
 
-# workflow file -> {job: arrays that the job must reference}
+# workflow file -> {job: arrays whose consumption must be verified}
 ARRAY_JOBS = {
     "ci.yml": {
         "build": ("UNIT_TESTS", "MEMORY_TESTS", "STRESS_TESTS", "ATTACK_TESTS"),
@@ -48,6 +49,60 @@ ARRAY_JOBS = {
         "msan": ("MEMORY_TESTS",),
     },
 }
+
+# How each job must consume its arrays. "loop" means a shell for-loop expands
+# the array (compile and, where applicable, run); "cmake" means the names are
+# passed as build targets. Matching an actual expansion rather than a bare name
+# stops a commented-out or merely documented array reference from passing.
+ARRAY_CONSUMPTION = {
+    ("ci.yml", "build"): {
+        "UNIT_TESTS": ("loop",),
+        "MEMORY_TESTS": ("loop",),
+        "STRESS_TESTS": ("loop",),
+        "ATTACK_TESTS": ("loop",),
+    },
+    ("ci.yml", "asan"): {
+        "UNIT_TESTS": ("loop",),
+        "MEMORY_TESTS": ("loop",),
+    },
+    ("ci.yml", "windows-msvc"): {
+        "UNIT_TESTS": ("cmake", "loop"),
+        "MEMORY_TESTS": ("cmake", "loop"),
+        "STRESS_TESTS": ("cmake", "loop"),
+        "ATTACK_TESTS": ("cmake", "loop"),
+    },
+    ("nightly.yml", "coverage"): {
+        "UNIT_TESTS": ("loop",),
+        "MEMORY_TESTS": ("loop",),
+        "STRESS_TESTS": ("loop",),
+        "ATTACK_TESTS": ("loop",),
+    },
+    ("nightly.yml", "msan"): {
+        "MEMORY_TESTS": ("loop",),
+    },
+}
+
+
+def consumes_array(body, array, style):
+    """Return True when body expands `array` in the requested execution style."""
+    if style == "cmake":
+        # The target expansion and --target must be on the same command line.
+        for line in body.splitlines():
+            if "--target" in line and "${%s[@]" % array in line:
+                return True
+        return False
+    if style == "loop":
+        # Keep the check deliberately simple but tied to execution: a for-loop
+        # line must contain the array expansion. Handles both
+        # `for x in "${A[@]}"` and `${A[@]/#/dir/}` forms.
+        for line in body.splitlines():
+            stripped = line.strip()
+            if not (stripped.startswith("for ") or stripped.startswith("foreach(")):
+                continue
+            if "${%s[@]" % array in line:
+                return True
+        return False
+    return False
 
 
 def parse_arrays(text):
@@ -115,6 +170,13 @@ def main():
             for arr in required:
                 if arr not in body:
                     errors.append(f"{wf}/{job}: does not reference {arr}")
+                    continue
+                for style in ARRAY_CONSUMPTION[(wf, job)][arr]:
+                    if not consumes_array(body, arr, style):
+                        errors.append(
+                            f"{wf}/{job}: {arr} is not consumed by an actual {style} "
+                            "command (only mentioned textually)"
+                        )
 
     if errors:
         print("CI registration check FAILED:")

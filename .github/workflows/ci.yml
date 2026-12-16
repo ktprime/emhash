@@ -39,6 +39,10 @@ jobs:
       # header existed in include/ but was absent from amalgamate.sh's HEADERS.
       - name: Check amalgamation (dist/emhash.hpp)
         run: bash scripts/check_amalgamation.sh
+      # Every public header must compile after being included alone, and the
+      # supported map/set headers must coexist in either include order.
+      - name: Check header self-containment / include order
+        run: bash scripts/check_header_self_containment.sh
 
   # ==========================================================================
   # Core build + test (ubuntu g++/clang, macOS clang).

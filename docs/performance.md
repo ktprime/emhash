@@ -4,6 +4,12 @@
 
 Test environment: AMD Ryzen 7 5800H (16 threads) / WSL2 Ubuntu 22.04 / GCC 16.0.1
 
+Release context: measured during the 1.4.0 benchmark refresh (2026-12-12) and
+carried over unchanged for 1.4.1; it was **not** remeasured for 1.4.1. These are
+single best-of-3 wall-clock numbers without a recorded variance, so use them
+for rough ranking only. CPU frequency scaling, allocator, WSL virtualization and
+key distribution can change the ordering.
+
 Build flags: `-O3 -march=native -DNDEBUG -std=c++17`
 
 Workload: 10M `uint64_t` keys mapped to `uint64_t` values; each phase runs 10M
@@ -38,11 +44,14 @@ emhash7::HashMap<int64_t, int> myhash(1 << 20, 0.999f);
 
 ### How it works
 
+The following is an illustrative excerpt; `getus()`, `srngi()` and `srnge()`
+are timing/random helpers from the benchmark sources, so it is not a standalone
+source file. For a runnable high-load stress test, build and run
+`tests/stress/test_highload.cpp`; the multi-version benchmark is the `cbench`
+target described in [bench/README.md](../bench/README.md).
+
 ```cpp
-// Compile: g++ -O3 -march=native -I../include -std=c++17 highload_bench.cpp
-
-#include "emhash/hash_table7.hpp"
-
+// Illustrative core loop — not a standalone translation unit.
 static void RunHighLoadFactor()
 {
     const auto max_lf = 0.999f; // <= 0.999f
@@ -71,9 +80,20 @@ static void RunHighLoadFactor()
 
 Full benchmark code with multi-version comparison: [bench/comprehensive_bench.cpp](https://github.com/ktprime/emhash/blob/master/bench/comprehensive_bench.cpp)
 
+For a zero-dependency local sanity check covering emhash7, emhash8 and
+`std::unordered_map` at 10M keys:
+
+```bash
+g++ -O3 -march=native -std=c++17 -Iinclude bench/quick_bench.cpp -o /tmp/quick_bench
+/tmp/quick_bench 10000000
+```
+
+That harness uses a different random/find-miss sequence from the table above;
+it is a sanity check, not a bit-for-bit reproduction of the historical run.
+
 ### Real benchmark results (1M buckets, LF=0.999)
 
-Test environment: AMD Ryzen 7 5800H / WSL2 Ubuntu 22.04 / GCC 16.0.1, `-O3 -march=native -DNDEBUG`.
+Test environment: AMD Ryzen 7 5800H / WSL2 Ubuntu 22.04 / GCC 16.0.1, `-O3 -march=native -DNDEBUG` (1.4.0 measurement; no variance recorded).
 
 | hashmap | Insert(ms) | Find Hit(ms) | Find Miss(ms) | Iterate(ms) | Erase+Insert(ms) | LF% |
 |---------|------------|--------------|---------------|-------------|------------------|-----|

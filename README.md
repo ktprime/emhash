@@ -42,7 +42,7 @@ emhash is a family of high-performance, **header-only** hash table implementatio
 ### Extended Features
 | Feature | Description |
 |---------|-------------|
-| Heterogeneous lookup | With transparent hash & equality comparators, `find`/`contains`/`count` accept compatible keys such as `std::string_view` without constructing a temporary `std::string` on the listed maps; `at` support varies by implementation. Heterogeneous `erase(key)` is available on emhash8 and emhash9 — see the feature matrix and footnotes |
+| Heterogeneous lookup | With transparent hash & equality comparators, `find`/`contains`/`count` accept compatible keys such as `std::string_view` without constructing a temporary `std::string` on all listed maps; `at` is templated on emhash5-9 and emilib1-4. Heterogeneous `erase(key)` is available on emhash6-9 — see the feature matrix and footnotes |
 | **LRU Mode** | Enable LRU cache optimization with `EMH_LRU_SET`, or use the dedicated [lru_size.hpp](include/emhash/lru_size.hpp) / [lru_time.hpp](include/emhash/lru_time.hpp) caches |
 
 ### Recent Changes (1.4.x)
@@ -206,7 +206,7 @@ Consider emilib2 (Swiss Table) if:
 | Feature | emhash5 | emhash6 | emhash7 | emhash8 | emhash9 | emilib1/2/3 | emilib4 |
 |---------|---------|---------|---------|---------|---------|-------------|---------|
 | High load factor (0.9+) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
-| Heterogeneous `erase` (transparent hash) | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ |
+| Heterogeneous `erase` (transparent hash) | ❌ | ✅¹ | ✅¹ | ✅ | ✅ | ❌ | ❌ |
 | SIMD acceleration | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ |
 | No tombstones | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
 | Iterator category | Forward | Forward | Forward | Bidirectional | Random access | Forward | Forward |
@@ -216,7 +216,7 @@ Consider emilib2 (Swiss Table) if:
 >
 > Common map surface: `try_emplace` including the zero/multi value-arg forms (issue #104), `insert_or_assign`, `erase_if`, `contains`, `at`, `count`, `reserve`/`rehash`, `shrink_to_fit`, member `swap`, `operator==`, and custom allocator support. On emhash5-9 and emilib1-3, the core calls follow the usual `std::unordered_map` shapes: `find` returns an iterator, `count`/`erase(key)` return `size_type`, `at`/`operator[]` return mapped references, `insert` returns `pair<iterator, bool>` (or an iterator with a hint), `emplace` accepts pair/piecewise construction, and `erase(first, last)` returns an iterator. Explicit `operator!=` coverage varies in C++17; C++20/23 can synthesize it from `operator==`. All listed maps take a trailing `AllocT` and provide `get_allocator`, though not every allocator-extended constructor is identical across implementations.
 >
-> ¹ Transparent lookup requires both a hash and equality comparator that opt into heterogeneity. `find`/`contains`/`count` are templates on all listed maps; `at` is heterogeneous on emilib1-4 and emhash8, while emhash5/6/7/9 currently take the exact `key_type`. Heterogeneous `erase(key)` is available on emhash8 and emhash9.
+> ¹ Transparent lookup requires both a hash and equality comparator that opt into heterogeneity. `find`/`contains`/`count` are templates on all listed maps; `at` is heterogeneous on emhash5-9 and emilib1-4. Heterogeneous `erase(key)` is provided by emhash8/9 with SFINAE constraints; emhash6/7 use an unconstrained open `erase` template and work when the hasher/equality accept the compatible key. `try_get(key, out&)` is exact-key on emhash5-7 and templated on emhash8; pointer-form `try_get(key)` is heterogeneous on emhash8/9 and emilib1-4.
 >
 > ² Define `EMH_NO_NONSTD_API` before including a map to hide implementation extensions and keep only the standard surface on emhash5-9 and emilib1-3. See [docs/api.md](docs/api.md#standard-only-mode) for details.
 >
@@ -317,7 +317,7 @@ Contributions are welcome. Before opening a pull request:
 
 ## Versioning
 
-- The library version lives in the [VERSION](VERSION) file; CMake, Conan and the vcpkg port read it. The C++ macros in `include/emhash/version.hpp` must match it, and `python3 scripts/check_version.py` verifies the synchronization.
+- The library version lives in the [VERSION](VERSION) file; CMake, Conan and the vcpkg port read it. The C++ macros in `include/emhash/version.hpp` must match it, and `python3 scripts/check_version.py` verifies the synchronization. Individual headers may carry a `File revision` comment for their own edit history; that number is **not** the library release version.
 - Releases are tagged `vX.Y.Z`; the tag must match `VERSION`, and the installed CMake package config uses `SameMajorVersion` compatibility.
 
 ---

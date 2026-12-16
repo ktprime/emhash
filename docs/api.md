@@ -51,7 +51,7 @@ HashMap(std::initializer_list<value_type> il); // Initializer list
 | `_erase(it)` | Delete element by iterator, return void (all maps and sets; faster than `erase()`) |
 | `insert_or_assign(key, val)` | Insert or update value (all map implementations) |
 | `erase_if(pred)` | Erase elements matching predicate (all implementations) |
-| `equal_range(key)` | Get range of elements matching key (emhash5/6/7/8 only) |
+| `equal_range(key)` | Get the one-element range matching key (emhash5-9; emhash9 also accepts compatible heterogeneous keys) |
 | `merge(rhs)` | Move elements whose keys are absent from `*this` out of `rhs` (all map implementations) |
 | `clear()` | Clear all elements |
 
@@ -71,11 +71,17 @@ map.at(sv);          map.erase(sv);      map.try_get(sv);
 All forms content-hash identically to the equivalent `std::string` key.
 
 The lookup side is uniform across all implementations: `find`/`contains`/
-`count`/`at`/pointer-form `try_get` are open templates and work heterogeneously
-on emhash5-8 and emilib1-4 (verified for emilib4) whenever the hasher and
-equality are transparent. Only emhash8 additionally provides heterogeneous
-`erase(key)` and value-form `try_get(key, out&)`; emhash8's `string_hash`
-further guarantees identical hashing for `{string, string_view, char*, char[N]}`.
+`count`/`at` are open templates and work heterogeneously on emhash5-9 and
+emilib1-4 whenever the hasher and equality accept the compatible key (verified
+for emilib4). emhash9 additionally provides heterogeneous `equal_range`.
+Pointer-form `try_get(key)` is heterogeneous on emhash8/9 and
+emilib1-4; the `bool try_get(key, out&)` form is exact-key on emhash5-7 and
+templated on emhash8. Heterogeneous `erase(key)` is SFINAE-constrained on
+emhash8/9; emhash6/7's open erase template also accepts compatible keys when
+the hasher/equality support them. Only emhash8 provides the compatible-key
+`bool try_get(key, out&)` form with full transparent-hash gating; emhash8's
+`string_hash` further guarantees identical hashing for
+`{string, string_view, char*, char[N]}`.
 
 ## Other Functions
 

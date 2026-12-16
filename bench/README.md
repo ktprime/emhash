@@ -15,7 +15,10 @@ project kept for Visual Studio users (`mbench`); do not add new targets there.
 
 ## Official Benchmarks (CMake targets)
 
-Built via `cmake -B build -DWITH_BENCHMARKS=ON`:
+Built from the repository root with `cmake -B build -DWITH_BENCHMARKS=ON`
+(use `-DWITH_EXAMPLES=OFF -DWITH_TESTS=OFF` for a benchmark-only build). The
+separate Google Benchmark regression harness under `tests/` is enabled there
+with `-DEMHASH_ENABLE_BENCH=ON`; the two switches are independent.
 
 | Target        | Source                     | Description                          |
 |---------------|----------------------------|--------------------------------------|
@@ -113,6 +116,15 @@ g++ -O3 -std=c++20 -DHAVE_BOOST=1 -DABSL_HMAP=1 -DEMH_PSL=16 \
 ## CI Benchmark Gate
 
 The CI `benchmark` job uses `tests/bench/emhash_bench.cpp` (Google Benchmark),
-which covers Insert/FindHit/FindMiss/Erase/Iterate for all emhash map and set
-types at 100K elements, plus string key and SetFindMiss scenarios.
-Regression threshold: **20%** (see `.github/workflows/ci.yml`).
+which covers Insert/FindHit/FindMiss/Erase/Iterate for all 9 maps,
+insert/find-hit/find-miss for all 6 sets, and string-key lookup for
+emhash7/8/9 at 100K elements. Nightly runs 3 repetitions, stores build metadata
+(commit/compiler/CPU), and compares median times against the previous baseline:
+a benchmark is reported only when the ratio is at least 1.20x and the absolute
+change exceeds 5%. Results remain advisory because shared runners are noisy.
+
+Compare two result files locally with:
+
+```bash
+python3 scripts/compare_benchmark.py baseline.json current.json
+```

@@ -1,5 +1,5 @@
 // LICENSE:
-// version 1.2.0
+// File revision: 1.2.0 (not the emhash library release version; see VERSION)
 // https://github.com/ktprime/emhash/blob/master/include/emilib/emihmap1.hpp
 //
 // Licensed under the MIT License <http://opensource.org/licenses/MIT>.
