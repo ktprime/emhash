@@ -393,6 +393,44 @@ TEST_CASE("emhash9: move-only mapped type") {
     }
 }
 
+// Erase-by-iterator uses swap-with-last in the dense value vector. Verify the
+// returned iterator and subsequent forward traversal stay valid when erasing
+// at the beginning, middle and tail, and after clear/reuse.
+TEST_CASE("emhash9: iterator erase and dense-order traversal") {
+    Map m;
+    for (int i = 0; i < 100; ++i)
+        m[i] = i;
+
+    size_t visited = 0;
+    for (auto it = m.begin(); it != m.end();) {
+        it = m.erase(it);
+        ++visited;
+        CHECK(m.size() == 100 - visited);
+    }
+    CHECK(visited == 100);
+    CHECK(m.empty());
+    CHECK(m.begin() == m.end());
+
+    for (int i = 0; i < 100; ++i)
+        m[i] = i;
+    auto first = m.begin();
+    auto next = m.erase(first);
+    REQUIRE(next != m.end());
+    CHECK(m.size() == 99);
+    size_t count = 0;
+    for (auto it = next; it != m.end(); ++it)
+        ++count;
+    CHECK(count == 99);
+
+    m.clear();
+    for (int i = 0; i < 1000; ++i)
+        m[i] = i * 2;
+    for (int i = 0; i < 1000; i += 3)
+        CHECK(m.erase(i) == 1);
+    for (int i = 0; i < 1000; ++i)
+        CHECK(m.contains(i) == (i % 3 != 0));
+}
+
 // ---------------------------------------------------------------------------
 // precomputed-hash lookup
 // ---------------------------------------------------------------------------

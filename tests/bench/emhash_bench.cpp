@@ -1,6 +1,6 @@
 // emhash Performance Benchmark
-// Uses Google Benchmark to measure core operations: insert, find, erase, iterate
-// Covers all emhash versions (5/6/7/8) and emilib versions (1/2/3)
+// Uses Google Benchmark to measure core operations: insert, find, erase, iterate.
+// Covers all 9 maps and all 6 sets registered in tests/common/maps.hpp.
 
 #include <benchmark/benchmark.h>
 
@@ -12,6 +12,7 @@
 #include "emhash/hash_table6.hpp"
 #include "emhash/hash_table7.hpp"
 #include "emhash/hash_table8.hpp"
+#include "emhash/hash_table9.hpp"
 #include "emhash/hash_set2.hpp"
 #include "emhash/hash_set3.hpp"
 #include "emhash/hash_set4.hpp"
@@ -19,6 +20,9 @@
 #include "emilib/emihmap1.hpp"
 #include "emilib/emihmap2.hpp"
 #include "emilib/emihmap3.hpp"
+#include "emilib/emihmap4.hpp"
+#include "emilib/emihset2.hpp"
+#include "emilib/emihset3.hpp"
 
 // ============================================================================
 // Utility: generate random int keys
@@ -143,17 +147,21 @@ using Map5 = emhash5::HashMap<int, int>;
 using Map6 = emhash6::HashMap<int, int>;
 using Map7 = emhash7::HashMap<int, int>;
 using Map8 = emhash8::HashMap<int, int>;
+using Map9 = emhash9::HashMap<int, int>;
 using HMap1 = emilib::HashMap<int, int>;
 using HMap2 = emilib2::HashMap<int, int>;
 using HMap3 = emilib3::HashMap<int, int>;
+using HMap4 = emilib4::HashMap<int, int>;
 
 BENCH_MAP(Map5, emhash5)
 BENCH_MAP(Map6, emhash6)
 BENCH_MAP(Map7, emhash7)
 BENCH_MAP(Map8, emhash8)
+BENCH_MAP(Map9, emhash9)
 BENCH_MAP(HMap1, emilib1)
 BENCH_MAP(HMap2, emilib2)
 BENCH_MAP(HMap3, emilib3)
+BENCH_MAP(HMap4, emilib4)
 
 // ============================================================================
 // HashSet benchmarks
@@ -192,15 +200,21 @@ using Set2 = emhash2::HashSet<int>;
 using Set3 = emhash3::HashSet<int>;
 using Set4 = emhash4::HashSet<int>;
 using Set8 = emhash8::HashSet<int>;
+using ISet2 = emilib2::HashSet<int>;
+using ISet3 = emilib3::HashSet<int>;
 
 BENCHMARK_TEMPLATE(BM_SetInsert, Set2)->Arg(100000);
 BENCHMARK_TEMPLATE(BM_SetInsert, Set3)->Arg(100000);
 BENCHMARK_TEMPLATE(BM_SetInsert, Set4)->Arg(100000);
 BENCHMARK_TEMPLATE(BM_SetInsert, Set8)->Arg(100000);
+BENCHMARK_TEMPLATE(BM_SetInsert, ISet2)->Arg(100000);
+BENCHMARK_TEMPLATE(BM_SetInsert, ISet3)->Arg(100000);
 BENCHMARK_TEMPLATE(BM_SetFindHit, Set2)->Arg(100000);
 BENCHMARK_TEMPLATE(BM_SetFindHit, Set3)->Arg(100000);
 BENCHMARK_TEMPLATE(BM_SetFindHit, Set4)->Arg(100000);
 BENCHMARK_TEMPLATE(BM_SetFindHit, Set8)->Arg(100000);
+BENCHMARK_TEMPLATE(BM_SetFindHit, ISet2)->Arg(100000);
+BENCHMARK_TEMPLATE(BM_SetFindHit, ISet3)->Arg(100000);
 
 // ============================================================================
 // Set FindMiss (gap: previously only FindHit was benchmarked for sets)
@@ -226,6 +240,8 @@ BENCHMARK_TEMPLATE(BM_SetFindMiss, Set2)->Arg(100000);
 BENCHMARK_TEMPLATE(BM_SetFindMiss, Set3)->Arg(100000);
 BENCHMARK_TEMPLATE(BM_SetFindMiss, Set4)->Arg(100000);
 BENCHMARK_TEMPLATE(BM_SetFindMiss, Set8)->Arg(100000);
+BENCHMARK_TEMPLATE(BM_SetFindMiss, ISet2)->Arg(100000);
+BENCHMARK_TEMPLATE(BM_SetFindMiss, ISet3)->Arg(100000);
 
 // ============================================================================
 // String key benchmarks (key scenario for real-world usage)
@@ -272,13 +288,16 @@ template <typename Map> static void BM_StringFindMiss(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations() * n);
 }
 
-// String key benchmarks for emhash7/8 (primary production versions)
+// String key benchmarks for the dense-pairs generations.
 using SMap7 = emhash7::HashMap<std::string, int>;
 using SMap8 = emhash8::HashMap<std::string, int>;
+using SMap9 = emhash9::HashMap<std::string, int>;
 
 BENCHMARK_TEMPLATE(BM_StringFindHit, SMap7)->Arg(100000);
 BENCHMARK_TEMPLATE(BM_StringFindHit, SMap8)->Arg(100000);
+BENCHMARK_TEMPLATE(BM_StringFindHit, SMap9)->Arg(100000);
 BENCHMARK_TEMPLATE(BM_StringFindMiss, SMap7)->Arg(100000);
 BENCHMARK_TEMPLATE(BM_StringFindMiss, SMap8)->Arg(100000);
+BENCHMARK_TEMPLATE(BM_StringFindMiss, SMap9)->Arg(100000);
 
 BENCHMARK_MAIN();

@@ -184,7 +184,7 @@ jobs:
   benchmark:
     name: Benchmark / g++
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
 
@@ -199,10 +199,35 @@ jobs:
         run: cmake --build build --target emhash_bench --config Release
         shell: bash
 
-      - name: Run benchmark
+      - name: Record build metadata
+        run: |
+          {
+            echo "commit=$(git rev-parse HEAD)"
+            echo "ref=${GITHUB_REF_NAME}"
+            echo "compiler=$(g++ --version | head -1)"
+            echo "date_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "runner=${RUNNER_OS}/${RUNNER_ARCH}"
+            echo "cpu=$(lscpu | awk -F: '/Model name/ {gsub(/^ +/, "", $2); print $2; exit}')"
+          } > build/benchmark_metadata.txt
+          cat build/benchmark_metadata.txt
+
+      - name: Run benchmark (3 repetitions)
         run: |
           cd build
-          ./emhash_bench --benchmark_format=console --benchmark_out=benchmark_results.json
+          for i in 1 2 3; do
+            ./emhash_bench --benchmark_format=json \
+              --benchmark_out="benchmark_results_${i}.json" \
+              --benchmark_out_format=json
+          done
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          runs = [json.loads(Path(f"benchmark_results_{i}.json").read_text()) for i in (1, 2, 3)]
+          merged = dict(runs[0])
+          merged["benchmarks"] = [row for run in runs for row in run.get("benchmarks", [])]
+          Path("benchmark_results.json").write_text(json.dumps(merged, indent=2))
+          print(f"merged {len(merged['benchmarks'])} rows from 3 runs")
+          PY
         shell: bash
 
       - name: Download baseline from last successful main run
@@ -215,41 +240,16 @@ jobs:
           workflow: nightly.yml
           branch: main
 
-      - name: Regression check
+      - name: Regression check (median of 3 runs)
         if: steps.download-baseline.outcome == 'success'
         run: |
           if [[ -f baseline/benchmark_results.json ]]; then
-            echo "=== Comparing against baseline ==="
-            python3 - <<'PYEOF'
-          import json, sys
-
-          with open("baseline/benchmark_results.json") as f:
-              baseline = {b["name"]: b for b in json.load(f)["benchmarks"]}
-          with open("build/benchmark_results.json") as f:
-              current = {b["name"]: b for b in json.load(f)["benchmarks"]}
-
-          regressions = []
-          THRESHOLD = 1.20  # 20% slower than baseline = regression
-
-          for name, cur in current.items():
-              if name not in baseline:
-                  print(f"[NEW] {name}: {cur['real_time']:.0f} {cur['time_unit']}")
-                  continue
-              base_time = baseline[name]["real_time"]
-              cur_time = cur["real_time"]
-              ratio = cur_time / base_time if base_time > 0 else 1.0
-              status = "OK" if ratio < THRESHOLD else "REGRESSION"
-              print(f"[{status}] {name}: {cur_time:.0f} vs {base_time:.0f} {cur['time_unit']} (ratio={ratio:.2f})")
-              if ratio >= THRESHOLD:
-                  regressions.append((name, ratio))
-
-          if regressions:
-              print(f"\n::warning::Benchmark regression detected ({len(regressions)} benchmarks >20% slower)")
-              for name, ratio in regressions:
-                  print(f"  - {name}: {ratio:.2f}x slower")
-          else:
-              print("\nNo regressions detected (threshold: 20%)")
-          PYEOF
+            echo "=== Comparing medians against baseline ==="
+            python3 scripts/compare_benchmark.py \
+              baseline/benchmark_results.json build/benchmark_results.json \
+              --threshold 1.20 --min-ratio 0.05 \
+              --output build/benchmark_comparison.md
+            cat build/benchmark_comparison.md >> "$GITHUB_STEP_SUMMARY"
           else
             echo "No baseline found, skipping regression check"
           fi
@@ -259,7 +259,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: benchmark-baseline
-          path: build/benchmark_results.json
+          path: |
+            build/benchmark_results.json
+            build/benchmark_metadata.txt
           retention-days: 90
 
   # ==========================================================================

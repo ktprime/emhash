@@ -16,6 +16,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "doctest.h"
 #include "common/maps.hpp"
+#include "common/trackers.hpp"
 #include "emilib/emihmap1m.hpp"
 
 #include <cstdint>
@@ -152,6 +153,35 @@ TEST_CASE("emilib4 find() returns valid iterator after rehash") {
         auto it = map.find(i);
         CHECK(it == map.end());
     }
+}
+
+TEST_CASE("emilib4: copy/move/erase/clear lifecycle with non-trivial values") {
+    using Map4 = emilib4::HashMap<int, LeakTracker>;
+    LeakTracker::reset();
+    {
+        Map4 map;
+        for (int i = 0; i < 400; ++i)
+            CHECK(map.emplace(i, LeakTracker("v" + std::to_string(i))).second);
+        CHECK(LeakTracker::s_alive == 400);
+
+        for (int i = 0; i < 400; i += 2)
+            CHECK(map.erase(i) == 1);
+        CHECK(map.size() == 200);
+
+        Map4 copy(map);
+        CHECK(copy.size() == 200);
+        Map4 moved(std::move(copy));
+        CHECK(moved.size() == 200);
+
+        for (int i = 1; i < 400; i += 2)
+            CHECK(moved.at(i).data == "v" + std::to_string(i));
+
+        moved.clear();
+        CHECK(moved.empty());
+        // `map` still owns its 200 live values until it leaves this scope.
+        CHECK(LeakTracker::s_alive == 200);
+    }
+    CHECK(LeakTracker::clean());
 }
 
 // ============================================================================

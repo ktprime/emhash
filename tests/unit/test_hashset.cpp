@@ -6,6 +6,7 @@
 #include "doctest.h"
 #include "common/maps.hpp"
 #include "common/utilities.hpp"
+#include "common/trackers.hpp"
 
 #include <vector>
 #include <algorithm>
@@ -359,4 +360,40 @@ TEST_CASE_TEMPLATE("set shrink_to_fit", Set, ExtendedIntSets) {
     CHECK(s.size() == 100);
     for (int i = 900; i < 1000; ++i)
         CHECK(s.contains(i));
+}
+
+// emhash3's bucket storage uses raw aligned memory and constructs keys only
+// while a slot is live. Exercise the non-trivial-key lifetime and single-pass
+// rehash paths explicitly: string tests cover lookup, this covers destruction
+// balance across erase/rehash/copy/move/clear.
+TEST_CASE("emhash3: non-trivial key lifetime across rehash and copy/move") {
+    using Set3 = emhash3::HashSet<LeakTracker>;
+    LeakTracker::reset();
+    {
+        Set3 s;
+        for (int i = 0; i < 500; ++i)
+            CHECK(s.insert(LeakTracker("key_" + std::to_string(i))).second);
+        CHECK(s.size() == 500);
+        CHECK(LeakTracker::s_alive == 500);
+
+        for (int i = 0; i < 500; i += 2)
+            CHECK(s.erase(LeakTracker("key_" + std::to_string(i))) == 1);
+        CHECK(s.size() == 250);
+
+        s.rehash(4096);
+        for (int i = 1; i < 500; i += 2)
+            REQUIRE(s.contains(LeakTracker("key_" + std::to_string(i))));
+
+        Set3 copy(s);
+        CHECK(copy.size() == s.size());
+        Set3 moved(std::move(copy));
+        CHECK(moved.size() == 250);
+
+        moved.clear();
+        CHECK(moved.empty());
+        // `s` still owns its 250 live keys here; full-balance is checked
+        // after every set has been destroyed below.
+        CHECK(LeakTracker::s_alive == 250);
+    }
+    CHECK(LeakTracker::clean());
 }

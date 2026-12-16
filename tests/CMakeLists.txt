@@ -87,7 +87,27 @@ function(emhash_add_test name source)
         target_compile_options(${name} PRIVATE /W4)
     endif()
     add_test(NAME ${name} COMMAND ${name})
-    set_tests_properties(${name} PROPERTIES LABELS "emhash")
+    # Bounds prevent a deadlocked probe/rehash from hanging local CTest or a
+    # CI runner forever. Labels let quick/stress/attack select by category
+    # instead of relying on fragile regexes over test names.
+    set(_emh_timeout 300)
+    set(_emh_labels "emhash")
+    if(source MATCHES "[/\\\\]unit[/\\\\]")
+        set(_emh_timeout 180)
+        list(APPEND _emh_labels "unit")
+    elseif(source MATCHES "[/\\\\]memory[/\\\\]")
+        set(_emh_timeout 300)
+        list(APPEND _emh_labels "memory")
+    elseif(source MATCHES "[/\\\\]stress[/\\\\]")
+        set(_emh_timeout 900)
+        list(APPEND _emh_labels "stress")
+    elseif(source MATCHES "[/\\\\]attack[/\\\\]")
+        set(_emh_timeout 900)
+        list(APPEND _emh_labels "attack")
+    endif()
+    set_tests_properties(${name} PROPERTIES
+        LABELS "${_emh_labels}"
+        TIMEOUT ${_emh_timeout})
 endfunction()
 
 #Helper : register a test needing EMH_SAFE_PSL(attack tests)
@@ -173,19 +193,19 @@ include(CTest)
 #-- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
 add_custom_target(quick_test
     COMMAND ${CMAKE_COMMAND} -E echo "=== Running Quick Tests (unit + memory) ==="
-    COMMAND ctest -L emhash -E "stress|attack|fuzz" --output-on-failure
+    COMMAND ctest -L "unit|memory" --output-on-failure
     COMMENT "Quick test suite"
 )
 
 add_custom_target(stress_test
     COMMAND ${CMAKE_COMMAND} -E echo "=== Running Stress Tests ==="
-    COMMAND ctest -L emhash -R "stress|highload|bad_hash|reserve_fix" --output-on-failure
+    COMMAND ctest -L stress --output-on-failure
     COMMENT "Stress test suite"
 )
 
 add_custom_target(attack_test
     COMMAND ${CMAKE_COMMAND} -E echo "=== Running Attack Tests ==="
-    COMMAND ctest -L emhash -R "attack|collision" --output-on-failure
+    COMMAND ctest -L attack --output-on-failure
     COMMENT "Attack test suite"
 )
 

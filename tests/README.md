@@ -121,7 +121,7 @@ Requires `clang_rt.asan_dynamic.dll` on PATH.
 
 ## Google Benchmark (Optional)
 
-`bench/emhash_bench.cpp` is a [Google Benchmark](https://github.com/google/benchmark) (v1.9.4, fetched via FetchContent) harness measuring Insert/FindHit/FindMiss/Erase/Iterate at 100K elements for all map and set types, plus string-key and SetFindMiss scenarios. CI uses it as the 20% performance regression gate (see [bench/README.md](../bench/README.md)).
+`bench/emhash_bench.cpp` is a [Google Benchmark](https://github.com/google/benchmark) (v1.9.4, fetched via FetchContent) harness measuring Insert/FindHit/FindMiss/Erase/Iterate at 100K elements for all 9 maps, insert/find-hit/find-miss for all 6 sets, and string-key lookup for emhash7/8/9. The nightly job runs it 3 times and compares per-benchmark medians with a 20% warning threshold (see [bench/README.md](../bench/README.md)).
 
 Disabled by default:
 
@@ -197,8 +197,8 @@ g++ -std=c++17 -fsanitize=address -I../include -Icommon \
 
 | Target | Description |
 |--------|-------------|
-| `quick_test` | unit + memory tests (fast feedback) |
-| `stress_test` | stress tests |
-| `attack_test` | hash attack tests |
-| `all_tests` | everything registered in CTest |
+| `quick_test` | tests labeled `unit` + `memory` (180s/300s per-test timeout) |
+| `stress_test` | tests labeled `stress` (900s timeout) |
+| `attack_test` | tests labeled `attack` (900s timeout) |
+| `all_tests` | everything registered in CTest under the `emhash` label |
 | `bench` | Google Benchmark harness (requires `-DEMHASH_ENABLE_BENCH=ON`) |
