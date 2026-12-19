@@ -373,7 +373,7 @@ int main()
 //    { fph::DynamicFphMap<uint64_t, Value, fph::MixSeedHash<uint64_t>> m6; ret -= test(m6, "\nfph::FphMap"); }
 #endif
     { robin_hood::unordered_flat_map<uint64_t, Value, hash_t> m4; ret -= test(m4, "\nrobin_hood::unordered_flat_map"); }
-    { emilib::HashMap<uint64_t, Value, hash_t> m8; ret -= test(m8, "\nemilib::HashMap"); }
+    { emilib1::HashMap<uint64_t, Value, hash_t> m8; ret -= test(m8, "\nemilib1::HashMap"); }
     { emilib2::HashMap<uint64_t, Value, hash_t> m8; ret -= test(m8, "\nemilib2::HashMap"); }
 #if HAVE_BOOST
     { boost::unordered_flat_map<uint64_t, Value, hash_t> m8; ret -= test(m8, "\nboost::unordered_flat_map"); }

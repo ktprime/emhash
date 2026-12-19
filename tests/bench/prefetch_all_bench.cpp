@@ -109,7 +109,7 @@ int main() {
         auto keys = generate_keys(N);
 
         run_bench<emhash8::HashMap<int, int>>("emhash8", keys);
-        run_bench<emilib::HashMap<int, int>>("emilib1", keys);
+        run_bench<emilib1::HashMap<int, int>>("emilib1", keys);
         run_bench<emilib2::HashMap<int, int>>("emilib2", keys);
         run_bench<emilib3::HashMap<int, int>>("emilib3", keys);
     }
@@ -138,7 +138,7 @@ int main() {
 
         // emilib1
         {
-            emilib::HashMap<int, int> map;
+            emilib1::HashMap<int, int> map;
             map.reserve(static_cast<size_t>(keys.size() * 1.05));
             map.max_load_factor(0.90f);
             for (int k : keys)
@@ -187,7 +187,7 @@ int main() {
             keys[i] = static_cast<int>(i);
 
         run_bench<emhash8::HashMap<int, int>>("emhash8", keys);
-        run_bench<emilib::HashMap<int, int>>("emilib1", keys);
+        run_bench<emilib1::HashMap<int, int>>("emilib1", keys);
         run_bench<emilib2::HashMap<int, int>>("emilib2", keys);
         run_bench<emilib3::HashMap<int, int>>("emilib3", keys);
     }

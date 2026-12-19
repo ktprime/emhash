@@ -313,7 +313,7 @@ template<class K, class V> using emhash_map5 = emhash5::HashMap<K, V, BstrHasher
 
 template<class K, class V> using martin_flat = robin_hood::unordered_map<K, V, BstrHasher>;
 template<class K, class V> using martin_dense = ankerl::unordered_dense::map<K, V, BstrHasher>;
-template<class K, class V> using emilib1_map = emilib::HashMap<K, V, BstrHasher>;
+template<class K, class V> using emilib1_map = emilib1::HashMap<K, V, BstrHasher>;
 template<class K, class V> using emilib2_map = emilib2::HashMap<K, V, BstrHasher>;
 template<class K, class V> using emilib3_map = emilib3::HashMap<K, V, BstrHasher>;
 template<class K, class V> using indivi_umap = indivi::flat_umap<K, V, BstrHasher>;

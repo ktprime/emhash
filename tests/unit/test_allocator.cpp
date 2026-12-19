@@ -110,7 +110,7 @@ TEST_CASE("tracking allocator: counts alloc/dealloc on emhash5-8") {
     run(emhash7::HashMap<int, int, std::hash<int>, std::equal_to<int>, CountingAllocator<std::pair<const int, int>>>{});
     run(emhash8::HashMap<int, int, std::hash<int>, std::equal_to<int>, CountingAllocator<std::pair<const int, int>>>{});
     // emilib1-4: single (or dual) raw blocks routed through the rebound allocator
-    run(emilib::HashMap<int, int, std::hash<int>, std::equal_to<int>, CountingAllocator<std::pair<const int, int>>>{});
+    run(emilib1::HashMap<int, int, std::hash<int>, std::equal_to<int>, CountingAllocator<std::pair<const int, int>>>{});
     run(emilib2::HashMap<int, int, std::hash<int>, std::equal_to<int>, CountingAllocator<std::pair<const int, int>>>{});
     run(emilib3::HashMap<int, int, std::hash<int>, std::equal_to<int>, CountingAllocator<std::pair<const int, int>>>{});
     run(emilib4::HashMap<int, int, std::hash<int>, std::equal_to<int>, CountingAllocator<std::pair<const int, int>>>{});
@@ -141,7 +141,7 @@ TEST_CASE("stateful allocator: tag propagates on copy/move (emilib1-4)") {
         CHECK(m5.size() == 100);
     };
 
-    run(emilib::HashMap<int, int, std::hash<int>, std::equal_to<int>, Alloc>{});
+    run(emilib1::HashMap<int, int, std::hash<int>, std::equal_to<int>, Alloc>{});
     run(emilib2::HashMap<int, int, std::hash<int>, std::equal_to<int>, Alloc>{});
     run(emilib3::HashMap<int, int, std::hash<int>, std::equal_to<int>, Alloc>{});
     run(emilib4::HashMap<int, int, std::hash<int>, std::equal_to<int>, Alloc>{});
@@ -190,7 +190,7 @@ TEST_CASE("PMR allocator: emilib maps (incl. emilib3 aligned-SIMD state bytes)")
     std::pmr::monotonic_buffer_resource pool(buffer, sizeof(buffer));
     using PmrAlloc = std::pmr::polymorphic_allocator<std::pair<const int, int>>;
 
-    emilib::HashMap<int, int, std::hash<int>, std::equal_to<int>, PmrAlloc> m1(2, PmrAlloc{&pool});
+    emilib1::HashMap<int, int, std::hash<int>, std::equal_to<int>, PmrAlloc> m1(2, PmrAlloc{&pool});
     emilib2::HashMap<int, int, std::hash<int>, std::equal_to<int>, PmrAlloc> m2(2, 0.8F, PmrAlloc{&pool});
     emilib3::HashMap<int, int, std::hash<int>, std::equal_to<int>, PmrAlloc> m3(2, 0.8F, PmrAlloc{&pool});
     emilib4::HashMap<int, int, std::hash<int>, std::equal_to<int>, PmrAlloc> m4(2, PmrAlloc{&pool});
@@ -250,7 +250,7 @@ TEST_CASE("string value with tracking allocator (emilib1-4)") {
         CHECK(stats.alloc_count == stats.dealloc_count);
     };
 
-    run(emilib::HashMap<int, std::string, std::hash<int>, std::equal_to<int>, Alloc>{});
+    run(emilib1::HashMap<int, std::string, std::hash<int>, std::equal_to<int>, Alloc>{});
     run(emilib2::HashMap<int, std::string, std::hash<int>, std::equal_to<int>, Alloc>{});
     run(emilib3::HashMap<int, std::string, std::hash<int>, std::equal_to<int>, Alloc>{});
     run(emilib4::HashMap<int, std::string, std::hash<int>, std::equal_to<int>, Alloc>{});

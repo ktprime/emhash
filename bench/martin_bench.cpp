@@ -315,7 +315,7 @@ template <typename T> struct default_hash : std::hash<T> {};
     X(emhash8, "emhash8", emhash8::HashMap, 1, 1)                                                                      \
     X(emhash9, "emhash9", emhash9::HashMap, 1, 1)                                                                      \
     X(ankerl, "martin dense", ankerl::unordered_dense::map, 1, 0)                                                      \
-    X(emilib1, "emilib1", emilib::HashMap, 0, 0)                                                                       \
+    X(emilib1, "emilib1", emilib1::HashMap, 0, 0)                                                                       \
     X(emilib1m, "emilib1m", emilib1m::HashMap, 0, 0)                                                                   \
     X(emilib2, "emilib2", emilib2::HashMap, 1, 0)                                                                      \
     X(emilib3, "emilib3", emilib3::HashMap, 1, 0)                                                                      \
@@ -1869,7 +1869,7 @@ template <typename HMAP> static void bench_randomFind(size_t numInserts, size_t 
 #define MB_MAP_TMPL_emhash8(K, V, H) emhash8::HashMap<K, V, H>
 #define MB_MAP_TMPL_emhash9(K, V, H) emhash9::HashMap<K, V, H>
 #define MB_MAP_TMPL_ankerl(K, V, H) ankerl::unordered_dense::map<K, V, H>
-#define MB_MAP_TMPL_emilib1(K, V, H) emilib::HashMap<K, V, H>
+#define MB_MAP_TMPL_emilib1(K, V, H) emilib1::HashMap<K, V, H>
 #define MB_MAP_TMPL_emilib1m(K, V, H) emilib1m::HashMap<K, V, H>
 #define MB_MAP_TMPL_emilib2(K, V, H) emilib2::HashMap<K, V, H>
 #define MB_MAP_TMPL_emilib3(K, V, H) emilib3::HashMap<K, V, H>

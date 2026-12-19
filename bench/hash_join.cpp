@@ -184,7 +184,7 @@ template<class K, class V> using emhash_map7 = emhash7::HashMap<K, V, BintHasher
 template<class K, class V> using emhash_map8 = emhash8::HashMap<K, V, BintHasher>;
 
 template<class K, class V> using martin_flat = robin_hood::unordered_map<K, V, BintHasher>;
-template<class K, class V> using emilib_map1 = emilib::HashMap<K, V, BintHasher>;
+template<class K, class V> using emilib_map1 = emilib1::HashMap<K, V, BintHasher>;
 template<class K, class V> using emilib_map2 = emilib2::HashMap<K, V, BintHasher>;
 template<class K, class V> using emilib_map3 = emilib3::HashMap<K, V, BintHasher>;
 

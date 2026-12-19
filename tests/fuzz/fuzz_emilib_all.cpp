@@ -1,5 +1,5 @@
 // fuzz/fuzz_emilib_all.cpp
-// Unified libfuzzer target for emilib::HashMap (emihmap1/2/3).
+// Unified libfuzzer target for emilib1::HashMap (emihmap1), emilib2 and emilib3.
 // Parses fuzzer input into operation stream, runs against std::unordered_map
 // oracle, asserts equivalence.
 //
@@ -210,7 +210,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     uint8_t selector = data[0] % 5;
     switch (selector) {
     case 0:
-        fuzz_map<emilib::HashMap<int, int>>(ops);
+        fuzz_map<emilib1::HashMap<int, int>>(ops);
         break;
     case 1:
         fuzz_map<emilib2::HashMap<int, int>>(ops);

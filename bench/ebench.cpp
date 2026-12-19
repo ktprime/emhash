@@ -1348,7 +1348,7 @@ static int benchHashMap(int n) {
         { benOneHash<emilib3::HashMap<keyType, valueType, ehash_func>>("emilib3", vList); }
         { benOneHash<emilib2::HashMap<keyType, valueType, ehash_func>>("emilib2", vList); }
         { benOneHash<emilib1m::HashMap<keyType, valueType, ehash_func>>("emilib1m", vList); }
-        { benOneHash<emilib::HashMap<keyType, valueType, ehash_func>>("emilib1", vList); }
+        { benOneHash<emilib1::HashMap<keyType, valueType, ehash_func>>("emilib1", vList); }
         { benOneHash<emilib4::HashMap<keyType, valueType, ehash_func>>("emilib4", vList); }
 
 #if ABSL_HMAP

@@ -48,7 +48,7 @@ template <typename K, typename V, typename H = std::hash<K>> using map6 = emhash
 template <typename K, typename V, typename H = std::hash<K>> using map7 = emhash7::HashMap<K, V, H>;
 template <typename K, typename V, typename H = std::hash<K>> using map8 = emhash8::HashMap<K, V, H>;
 template <typename K, typename V, typename H = std::hash<K>> using map9 = emhash9::HashMap<K, V, H>;
-template <typename K, typename V, typename H = std::hash<K>> using imap1 = emilib::HashMap<K, V, H>;
+template <typename K, typename V, typename H = std::hash<K>> using imap1 = emilib1::HashMap<K, V, H>;
 template <typename K, typename V, typename H = std::hash<K>> using imap2 = emilib2::HashMap<K, V, H>;
 template <typename K, typename V, typename H = std::hash<K>> using imap3 = emilib3::HashMap<K, V, H>;
 template <typename K, typename V, typename H = std::hash<K>> using imap4 = emilib4::HashMap<K, V, H>;

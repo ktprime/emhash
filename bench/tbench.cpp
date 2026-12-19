@@ -256,7 +256,7 @@ int main(int argc, const char* argv[])
     hash_table_test<indivi::flat_wmap<ktype, vtype, QintHasher>>("indivi::wmap");
 #endif
 
-    hash_table_test<emilib::HashMap<ktype, vtype, QintHasher>>("emilib1");
+    hash_table_test<emilib1::HashMap<ktype, vtype, QintHasher>>("emilib1");
     hash_table_test<emilib2::HashMap<ktype, vtype, QintHasher>>("emilib2");
 
 #if ABSL_HMAP

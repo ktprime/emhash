@@ -67,8 +67,8 @@
 // the tail ESENTINEL, never by a slot state, so no tombstones are needed.
 //
 // It lives in its own namespace (emilib1m) so benchmarks can instantiate it next to the
-// default emilib::HashMap in one translation unit; emihmap1.hpp only pulls it in (and
-// aliases emilib::HashMap to it) when EMILIB1_META32 is defined.
+// default emilib1::HashMap in one translation unit; emihmap1.hpp only pulls it in (and
+// aliases emilib1::HashMap to it) when EMILIB1_META32 is defined.
 
 #include "config.h"
 

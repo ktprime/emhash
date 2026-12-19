@@ -141,7 +141,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         fuzz_reserve1<emhash9::HashMap<int, int>>(payload, payload_size);
         break;
     case 5:
-        fuzz_reserve1<emilib::HashMap<int, int>>(payload, payload_size);
+        fuzz_reserve1<emilib1::HashMap<int, int>>(payload, payload_size);
         break;
     case 6:
         fuzz_reserve1<emilib2::HashMap<int, int>>(payload, payload_size);
@@ -169,7 +169,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         fuzz_high_lf<emhash9::HashMap<int, int>>(payload, payload_size);
         break;
     case 14:
-        fuzz_high_lf<emilib::HashMap<int, int>>(payload, payload_size);
+        fuzz_high_lf<emilib1::HashMap<int, int>>(payload, payload_size);
         break;
     case 15:
         fuzz_high_lf<emilib2::HashMap<int, int>>(payload, payload_size);
@@ -197,7 +197,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         fuzz_churn<emhash9::HashMap<int, int>>(payload, payload_size);
         break;
     case 23:
-        fuzz_churn<emilib::HashMap<int, int>>(payload, payload_size);
+        fuzz_churn<emilib1::HashMap<int, int>>(payload, payload_size);
         break;
     case 24:
         fuzz_churn<emilib2::HashMap<int, int>>(payload, payload_size);

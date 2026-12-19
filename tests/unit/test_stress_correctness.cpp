@@ -340,7 +340,7 @@ TEST_CASE("collision stress: Mod2Hash on emhash7") {
 }
 
 TEST_CASE("collision stress: Mod2Hash on emilib1") {
-    emilib::HashMap<int, int, Mod2Hash> m;
+    emilib1::HashMap<int, int, Mod2Hash> m;
     for (int i = 0; i < 500; i++)
         m[i] = i * 10;
     CHECK(m.size() == 500);
@@ -569,7 +569,7 @@ TEST_CASE("large non-trivially-copyable value — emhash7") {
 }
 
 TEST_CASE("large non-trivially-copyable value — emilib1") {
-    emilib::HashMap<int, LargeValue> m;
+    emilib1::HashMap<int, LargeValue> m;
     for (int i = 0; i < 100; i++)
         m[i] = LargeValue(i);
     auto m2(m);
@@ -768,7 +768,7 @@ template <typename K, typename V, typename H = std::hash<K>> using map5_sv = emh
 template <typename K, typename V, typename H = std::hash<K>> using map6_sv = emhash6::HashMap<K, V, H>;
 template <typename K, typename V, typename H = std::hash<K>> using map7_sv = emhash7::HashMap<K, V, H>;
 template <typename K, typename V, typename H = std::hash<K>> using map8_sv = emhash8::HashMap<K, V, H>;
-template <typename K, typename V, typename H = std::hash<K>> using imap1_sv = emilib::HashMap<K, V, H>;
+template <typename K, typename V, typename H = std::hash<K>> using imap1_sv = emilib1::HashMap<K, V, H>;
 template <typename K, typename V, typename H = std::hash<K>> using imap2_sv = emilib2::HashMap<K, V, H>;
 template <typename K, typename V, typename H = std::hash<K>> using imap3_sv = emilib3::HashMap<K, V, H>;
 template <typename K, typename V, typename H = std::hash<K>> using imap4_sv = emilib4::HashMap<K, V, H>;

@@ -111,7 +111,7 @@ int main(int argc, char* argv[])
     bench<robin_hood::unordered_node_map<int, k_value>>("robin_hood::unordered_node_map");
     bench<robin_hood::unordered_flat_map<int, k_value>>("robin_hood::unordered_flat_map");
 
-    bench<emilib::HashMap<int, k_value>>("emilib::hashMap");
+    bench<emilib1::HashMap<int, k_value>>("emilib1::hashMap");
     bench<emilib2::HashMap<int, k_value>>("emilib2::hashMap");
 #if QC_HASH
     bench<fph::DynamicFphMap<int, k_value, fph::MixSeedHash<int>>>("fph::mixmap");

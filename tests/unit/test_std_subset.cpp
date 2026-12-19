@@ -161,7 +161,7 @@ TEST_CASE("std-only mode: extensions are hidden and std API works") {
     check_contract<emhash7::HashMap<int, int>>("emhash7");
     check_contract<emhash8::HashMap<int, int>>("emhash8");
     check_contract<emhash9::HashMap<int, int>>("emhash9");
-    check_contract<emilib::HashMap<int, int>>("emilib1");
+    check_contract<emilib1::HashMap<int, int>>("emilib1");
     check_contract<emilib2::HashMap<int, int>>("emilib2");
     check_contract<emilib3::HashMap<int, int>>("emilib3");
 }
@@ -180,7 +180,7 @@ TEST_CASE("std-only mode: copy, move and merge keep working") {
     check_copies_and_merge<emhash7::HashMap<int, int>>();
     check_copies_and_merge<emhash8::HashMap<int, int>>();
     check_copies_and_merge<emhash9::HashMap<int, int>>();
-    check_copies_and_merge<emilib::HashMap<int, int>>();
+    check_copies_and_merge<emilib1::HashMap<int, int>>();
     check_copies_and_merge<emilib2::HashMap<int, int>>();
     check_copies_and_merge<emilib3::HashMap<int, int>>();
 }

@@ -248,7 +248,7 @@ UDM_MAP(a_f14node, "f14-node", folly::F14NodeMap<Key, Val UDM_HASH(Key)>);
 #endif
 #ifdef UDM_HAVE_EMHASH
 UDM_MAP(a_emhash8, "emhash8", emhash8::HashMap<Key, Val UDM_HASH(Key)>);
-UDM_MAP(a_emilib, "emilib", emilib::HashMap<Key, Val UDM_HASH(Key)>);
+UDM_MAP(a_emilib, "emilib", emilib1::HashMap<Key, Val UDM_HASH(Key)>);
 #endif
 #ifdef UDM_HAVE_INDIVI
 UDM_MAP(a_indivi_u, "indivi-u", indivi::flat_umap<Key, Val UDM_HASH(Key)>);

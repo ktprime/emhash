@@ -211,7 +211,7 @@ int main(int argc, char** argv) {
     if (strstr("emhash9", name_filter) || name_filter[0] == '\0')
         audit_map<emhash9::HashMap<int64_t, int, H>>("emhash9");
     if (strstr("emilib1", name_filter) || name_filter[0] == '\0')
-        audit_map<emilib::HashMap<int64_t, int, H>>("emilib1");
+        audit_map<emilib1::HashMap<int64_t, int, H>>("emilib1");
     if (strstr("emilib1m", name_filter) || name_filter[0] == '\0')
         audit_map<emilib1m::HashMap<int64_t, int, H>>("emilib1m");
     if (strstr("emilib2", name_filter) || name_filter[0] == '\0')

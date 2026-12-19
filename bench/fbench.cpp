@@ -476,7 +476,7 @@ int main(int argc, char* argv[])
         run_udb2<tsl::robin_map<uint32_t, uint32_t, Hash32>>("tsl_robin");
         run_udb2<tsl::hopscotch_map<uint32_t, uint32_t, Hash32>>("tsl_hops");
         run_udb2<emhash5::HashMap<uint32_t, uint32_t, Hash32>>("emhash5");
-        run_udb2<emilib::HashMap<uint32_t, uint32_t, Hash32>>("emilib");
+        run_udb2<emilib1::HashMap<uint32_t, uint32_t, Hash32>>("emilib");
         run_udb2<emilib2::HashMap<uint32_t, uint32_t, Hash32>>("emilib2");
         run_udb2<emilib3::HashMap<uint32_t, uint32_t, Hash32>>("emilib3");
 #if HAVE_BOOST
@@ -557,7 +557,7 @@ int main(int argc, char* argv[])
     run_table <ska::flat_hash_map<test_key_t, test_val_t, hash_t>>(insert_keys, insert_vals, query_keys, remove_keys);
     run_table <ska::bytell_hash_map<test_key_t, test_val_t, hash_t>>(insert_keys, insert_vals, query_keys, remove_keys);
     run_table <emhash5::HashMap<test_key_t, test_val_t, hash_t>>(insert_keys, insert_vals, query_keys, remove_keys);
-    run_table <emilib::HashMap<test_key_t, test_val_t, hash_t>>     (insert_keys, insert_vals, query_keys, remove_keys);
+    run_table <emilib1::HashMap<test_key_t, test_val_t, hash_t>>     (insert_keys, insert_vals, query_keys, remove_keys);
     run_table <emilib2::HashMap<test_key_t, test_val_t, hash_t>>     (insert_keys, insert_vals, query_keys, remove_keys);
     run_table <emilib3::HashMap<test_key_t, test_val_t, hash_t>>     (insert_keys, insert_vals, query_keys, remove_keys);
 

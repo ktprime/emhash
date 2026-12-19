@@ -527,7 +527,7 @@ TEST_CASE("API contract: heterogeneous lookup matrix") {
     using H7 = emhash7::HashMap<std::string, int, TransparentStringHash, std::equal_to<>>;
     using H8 = emhash8::HashMap<std::string, int, emhash8::string_hash, std::equal_to<>>;
     using H9 = emhash9::HashMap<std::string, int, emhash9::string_hash, std::equal_to<>>;
-    using I1 = emilib::HashMap<std::string, int, TransparentStringHash, std::equal_to<>>;
+    using I1 = emilib1::HashMap<std::string, int, TransparentStringHash, std::equal_to<>>;
     using I2 = emilib2::HashMap<std::string, int, TransparentStringHash, std::equal_to<>>;
     using I3 = emilib3::HashMap<std::string, int, TransparentStringHash, std::equal_to<>>;
     using I4 = emilib4::HashMap<std::string, int, TransparentStringHash, std::equal_to<>>;

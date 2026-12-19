@@ -37,19 +37,19 @@
 #include <memory>
 #include "emihmap1m.hpp"
 
-namespace emilib {
+namespace emilib1 {
 // The 32B-metadata implementation lives in its own namespace (emilib1m) so benchmarks can
 // instantiate it next to the default map in one TU. This alias keeps the EMILIB1_META32
-// A/B build source-compatible: emilib::HashMap becomes the variant.
+// A/B build source-compatible: emilib1::HashMap becomes the variant.
 template <typename KeyT, typename ValueT, typename HashT = std::hash<KeyT>, typename EqT = std::equal_to<KeyT>,
           typename AllocT = std::allocator<std::pair<KeyT, ValueT>>>
 using HashMap = emilib1m::HashMap<KeyT, ValueT, HashT, EqT, AllocT>;
-} // namespace emilib
+} // namespace emilib1
 #else
 
 #include "config.h"
 
-namespace emilib {
+namespace emilib1 {
 
 // The insert chain (emplace -> do_insert -> find_or_allocate) is force-inlined for
 // clang only. clang leaves those calls out of line in this TU shape and loses
@@ -493,14 +493,14 @@ public:
     template <typename K = KeyT> ValueT& at(const K& key) {
         const auto bucket = find_filled_bucket(key);
         if (bucket == _num_buckets)
-            throw std::out_of_range("emilib::HashMap::at(): key not found");
+            throw std::out_of_range("emilib1::HashMap::at(): key not found");
         return _pairs[bucket].second;
     }
 
     template <typename K = KeyT> const ValueT& at(const K& key) const {
         const auto bucket = find_filled_bucket(key);
         if (bucket == _num_buckets)
-            throw std::out_of_range("emilib::HashMap::at(): key not found");
+            throw std::out_of_range("emilib1::HashMap::at(): key not found");
         return _pairs[bucket].second;
     }
 
@@ -1190,6 +1190,6 @@ private:
     StateAlloc _state_alloc;
 };
 
-} // namespace emilib
+} // namespace emilib1
 
 #endif // EMH_MAP1_APPEND_ONLY

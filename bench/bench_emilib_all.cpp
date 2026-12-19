@@ -73,7 +73,7 @@ static void test_random_int(size_t N, int reps) {
     std::mt19937_64 rng(42);
     std::vector<K> keys(N), miss_keys(N);
     for (size_t i = 0; i < N; i++) { keys[i] = rng(); miss_keys[i] = rng(); }
-    run_bench<emilib::HashMap<K, V>>("emihmap1", keys, miss_keys, reps);
+    run_bench<emilib1::HashMap<K, V>>("emihmap1", keys, miss_keys, reps);
     run_bench<emilib2::HashMap<K, V>>("emihmap2", keys, miss_keys, reps);
     run_bench<emilib3::HashMap<K, V>>("emihmap3", keys, miss_keys, reps);
     run_bench<emilib4::HashMap<K, V>>("emihmap4(swiss)", keys, miss_keys, reps);
@@ -86,7 +86,7 @@ static void test_sequential_int(size_t N, int reps) {
     printf("  %-22s %8s %8s %8s %8s\n", "Map", "Insert", "FindHit", "FindMiss", "Erase");
     std::vector<K> keys(N), miss_keys(N);
     for (size_t i = 0; i < N; i++) { keys[i] = i + 1; miss_keys[i] = K(-1) - i; }
-    run_bench<emilib::HashMap<K, V>>("emihmap1", keys, miss_keys, reps);
+    run_bench<emilib1::HashMap<K, V>>("emihmap1", keys, miss_keys, reps);
     run_bench<emilib2::HashMap<K, V>>("emihmap2", keys, miss_keys, reps);
     run_bench<emilib3::HashMap<K, V>>("emihmap3", keys, miss_keys, reps);
     run_bench<emilib4::HashMap<K, V>>("emihmap4(swiss)", keys, miss_keys, reps);
@@ -102,7 +102,7 @@ static void test_string(size_t N, int reps) {
         keys[i] = "key_" + std::to_string(i + 1);
         miss_keys[i] = "miss_" + std::to_string(i + 1);
     }
-    run_bench<emilib::HashMap<std::string, V>>("emihmap1", keys, miss_keys, reps);
+    run_bench<emilib1::HashMap<std::string, V>>("emihmap1", keys, miss_keys, reps);
     run_bench<emilib2::HashMap<std::string, V>>("emihmap2", keys, miss_keys, reps);
     run_bench<emilib3::HashMap<std::string, V>>("emihmap3", keys, miss_keys, reps);
     run_bench<emilib4::HashMap<std::string, V>>("emihmap4(swiss)", keys, miss_keys, reps);
