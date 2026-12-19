@@ -392,9 +392,11 @@ jobs:
           }
           EOF
           version="$(tr -d '[:space:]' < "$GITHUB_WORKSPACE/VERSION")"
-          pkg="$(conan cache path "emhash/$version")"
+          # `conan cache path <ref>` returns the *recipe* folder; the package
+          # folder needs the full package reference (recipe:package_id).
+          pkg_id="$(conan list "emhash/$version:*" -f=json | jq -r '.. | .packages? // empty | keys[0]')"
+          pkg="$(conan cache path "emhash/$version:$pkg_id")"
           echo "conan cache path -> $pkg"
-          find "$pkg" -maxdepth 3 -type f | head -40
           test -f "$pkg/include/emhash/hash_table9.hpp" || {
             echo "FAIL: hash_table9.hpp not found in $pkg/include"
             echo "--- pkg tree ---"
