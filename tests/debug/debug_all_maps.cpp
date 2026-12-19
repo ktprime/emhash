@@ -7,7 +7,7 @@
 //   - emhash6::HashMap (hash_table6.hpp)
 //   - emhash7::HashMap (hash_table7.hpp)
 //   - emhash8::HashMap (hash_table8.hpp)
-//   - emilib::HashMap (emihmap1.hpp)
+//   - emilib1::HashMap (emihmap1.hpp)
 //   - emilib2::HashMap (emihmap2.hpp)
 //   - emilib3::HashMap (emihmap3.hpp)
 
@@ -739,7 +739,7 @@ int main() {
     run_all_tests<emhash9::HashMap<int, int>>("emhash9::HashMap");
 
     // Test emilib (from emihmap1.hpp)
-    run_all_tests<emilib::HashMap<int, int>>("emilib::HashMap (emihmap1)");
+    run_all_tests<emilib1::HashMap<int, int>>("emilib1::HashMap (emihmap1)");
     run_all_tests<emilib2::HashMap<int, int>>("emilib2::HashMap (emihmap2)");
     run_all_tests<emilib3::HashMap<int, int>>("emilib3::HashMap (emihmap3)");
     run_all_tests<emilib4::HashMap<int, int>>("emilib4::HashMap (emihmap4)");
