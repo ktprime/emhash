@@ -122,6 +122,11 @@ all:
 	$(CXX) $(CXXFLAGS) -fno-rtti sbench.cpp -o sb
 	$(CXX) $(CXXFLAGS) -fno-rtti buint64.cpp -o bi
 	$(CXX) $(CXXFLAGS) -fno-rtti bstring.cpp -o bs
+	$(CXX) $(CXXFLAGS) multi_map_bench.cpp -o udm_bench
+
+udm:
+	$(CXX) $(CXXFLAGS) multi_map_bench.cpp -o udm_bench
+	./udm_bench
 
 eb:
 	./ebench
@@ -134,4 +139,4 @@ cbench:
 	$(CXX) $(CXXFLAGS) comprehensive_bench.cpp -o cbench
 
 clean:
-	rm -rf ebench mbench cbench sb bi bs
+	rm -rf ebench mbench cbench sb bi bs udm_bench

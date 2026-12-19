@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `emilib3`: including `emihset3.hpp` before `emihmap3.hpp` caused redefinitions of `EMH_DEFAULT_LOAD_FACTOR`, `simd_empty/delete/filled` and `simd_bytes`; shared state/SIMD constants and macro definitions are now guarded independently of include order.
 
 ### Added
+- `bench/multi_map_bench.cpp` / `udm_bench`: self-contained multi-map comparison modeled on UDM's README panels (build, 50%-hit find, fixed-size churn, iteration and approximate memory), with isolated child processes, octave measurements and CSV output for std/UDM/boost/emhash/emilib maps
 - CTest category labels (`unit`/`memory`/`stress`/`attack`) and per-test timeouts; `quick_test`/`stress_test`/`attack_test` now select by label instead of name regex
 - Google Benchmark coverage for emhash9, emilib4, emilib2/3 sets and emhash9 string keys; nightly runs 3 repetitions, records commit/compiler/CPU metadata and compares per-benchmark medians via `scripts/compare_benchmark.py` with a 20%/5% noise floor
 - `tests/unit/test_lru.cpp`: CRUD, iteration, copy/move, capacity eviction and TTL expiry for `lru_size.hpp`/`lru_time.hpp`, registered in `.github/test-list.sh` and the nightly coverage report

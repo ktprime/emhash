@@ -28,12 +28,39 @@ with `-DEMHASH_ENABLE_BENCH=ON`; the two switches are independent.
 | `cbench`      | comprehensive_bench.cpp    | Comprehensive multi-scenario        |
 | `bs`          | bstring.cpp                | String key benchmarks                |
 | `bi`          | buint64.cpp                | uint64 key benchmarks                |
+| `udm_bench`   | multi_map_bench.cpp       | Multi-map build/find/churn/iterate/memory comparison |
 | `jbench`      | hash_join2.cpp             | Hash join (OpenMP when available; serial fallback) |
 
 The `bench/framework/` subdirectory additionally provides `emhash_bench` — a
 zero-dependency, reproducible single-workload harness with a paired A/B runner
 (`ab.sh` / `ab.ps1`). See [framework/README.md](framework/README.md) for build
 and methodology details.
+
+### Multi-map README-style comparison (`udm_bench`)
+
+`multi_map_bench.cpp` follows UDM's README benchmark shape: **build, find
+(50% hit), fixed-size churn, iterate and memory** for `uint64_t` and string
+keys. It includes `std`, UDM, `boost::unordered_flat_map` when available,
+emhash5-9 and emilib1-4, each with its own default hash.
+
+The runner starts one child process per map/round so code layout and allocator
+state are not shared. Timed workloads measure five sizes across one octave and
+report their geometric mean in ns/op; `memory` reports an approximate peak-RSS
+delta in bytes/entry at the largest size (Unix only, Windows prints 0). These
+are local comparison numbers, not a reproduction of UDM's published charts:
+key length, RNG, operation mix and memory accounting differ.
+
+```bash
+cmake --build build --target udm_bench
+./build/udm_bench --list-maps
+./build/udm_bench --base 1000000 --rounds 3 --csv /tmp/maps.csv
+./build/udm_bench --maps udm,emhash8,emhash9 --keys u64,str \
+                  --workloads build,find,churn,iterate
+```
+
+Use a smaller `--base` / `--ops` for smoke runs. For meaningful ratios, pin the
+process to one quiet core, use a fixed compiler and repeat rounds; do not
+compare CSV rows measured on different machines or days.
 
 ## mbench (`martin_bench.cpp`)
 
