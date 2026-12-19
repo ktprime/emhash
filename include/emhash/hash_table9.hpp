@@ -1241,7 +1241,11 @@ private:
     template <typename K> [[nodiscard]] uint64_t hash_key(const K& key) const { return hash_key_with(_hasher, key); }
 
     [[nodiscard]] static uint64_t home_of(uint64_t hash, size_type mask) noexcept {
-        return static_cast<uint32_t>(hash >> 32) & static_cast<uint32_t>(mask);
+        // hash_int leaves the high bits correlated for consecutive integers.
+        // Fold the low bits into the home index without another finalizer; the
+        // fingerprint and overflow class still use the original low byte.
+        const uint32_t mixed = static_cast<uint32_t>(hash) ^ static_cast<uint32_t>(hash >> 32);
+        return mixed & static_cast<uint32_t>(mask);
     }
 
     // ------------------------------------------------------------------
