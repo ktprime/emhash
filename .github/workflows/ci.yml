@@ -322,6 +322,16 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Official bench sources include boost/absl headers from the pinned
+          # emhash-bench-deps submodule. Other jobs deliberately skip it.
+          submodules: recursive
+
+      - name: Verify benchmark dependencies are present
+        run: |
+          test -f thirdparty/boost/unordered_map.hpp
+          test -d thirdparty/absl
+        shell: bash
 
       - name: Configure benchmark targets
         run: cmake -B build_bench -DWITH_BENCHMARKS=ON -DWITH_EXAMPLES=OFF -DCMAKE_BUILD_TYPE=Release
@@ -329,7 +339,7 @@ jobs:
 
       - name: Syntax-check registered benchmark sources
         run: |
-          for src in ebench sbench martin_bench comprehensive_bench bstring buint64 hash_join2; do
+          for src in ebench sbench martin_bench comprehensive_bench bstring buint64 multi_map_bench hash_join2; do
             echo "::group::$src"
             g++ -std=c++20 -fsyntax-only -Iinclude -Ithirdparty -Ibench \
               -DHAVE_BOOST=1 -DABSL_HMAP=1 -DEMH_PSL=16 "bench/${src}.cpp"
@@ -383,6 +393,14 @@ jobs:
           EOF
           version="$(tr -d '[:space:]' < "$GITHUB_WORKSPACE/VERSION")"
           pkg="$(conan cache path "emhash/$version")"
+          echo "conan cache path -> $pkg"
+          find "$pkg" -maxdepth 3 -type f | head -40
+          test -f "$pkg/include/emhash/hash_table9.hpp" || {
+            echo "FAIL: hash_table9.hpp not found in $pkg/include"
+            echo "--- pkg tree ---"
+            find "$pkg" -type f 2>/dev/null || echo "pkg tree empty"
+            exit 1
+          }
           g++ -std=c++17 -O2 -msse2 -I"$pkg/include" main.cpp -o consumer
           ./consumer
           echo "conan package smoke test passed"
