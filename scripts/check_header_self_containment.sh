@@ -78,16 +78,21 @@ done
 echo "mixed include groups compile in forward and reverse order"
 
 # Experimental variants: direct include and opt-in selection through hmap1.
+# The two variants expose the map in different namespaces: the append-only
+# variant (emihmap1d) keeps emilib::HashMap, while the default header and the
+# META32 alias (emilib1m) live in emilib1.
 for variant in emihmap1d emihmap1m; do
     src="$TMP_DIR/variant_${variant}.cpp"
     if [ "$variant" = emihmap1d ]; then
         printf '#define EMH_MAP1_APPEND_ONLY 1\n#include <emilib/emihmap1.hpp>\n' > "$src"
+        ns=emilib
     else
         printf '#define EMILIB1_META32 1\n#include <emilib/emihmap1.hpp>\n' > "$src"
+        ns=emilib1
     fi
-    cat >> "$src" <<'EOF'
+    cat >> "$src" <<EOF
 int main() {
-    emilib::HashMap<int, int> m;
+    ${ns}::HashMap<int, int> m;
     m[1] = 2;
     return m.size() == 1 ? 0 : 1;
 }

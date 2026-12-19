@@ -382,7 +382,7 @@ jobs:
 
           int main() {
               emhash9::HashMap<int, int> a;
-              emilib::HashMap<int, int> b;
+              emilib1::HashMap<int, int> b;
               emilib2::HashMap<int, int> c;
               emilib3::HashMap<int, int> d;
               emilib4::HashMap<int, int> e;

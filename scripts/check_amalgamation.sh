@@ -126,7 +126,7 @@ int main() {
     failures += check_map<emhash7::HashMap<int, int>>("emhash7");
     failures += check_map<emhash8::HashMap<int, int>>("emhash8");
     failures += check_map<emhash9::HashMap<int, int>>("emhash9");
-    failures += check_map<emilib::HashMap<int, int>>("emilib");
+    failures += check_map<emilib1::HashMap<int, int>>("emilib1");
     failures += check_map<emilib2::HashMap<int, int>>("emilib2");
     failures += check_map<emilib3::HashMap<int, int>>("emilib3");
     failures += check_map<emilib4::HashMap<int, int>>("emilib4");
