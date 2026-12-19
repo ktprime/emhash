@@ -376,8 +376,8 @@ public:
         void init() {
             _from = (_bucket / SIZE_BIT) * SIZE_BIT;
             if (_bucket < _map->bucket_count()) {
-                memcpy(&_bmask, _map->_bitmask + _from / SIZE_BIT * sizeof(size_t), sizeof(_bmask));
-                _bmask |= (1ull << _bucket % SIZE_BIT) - 1;
+                memcpy(&_bmask, _map->_bitmask + (_from >> 3), sizeof(_bmask));
+                _bmask |= (1ull << (_bucket % SIZE_BIT)) - 1;
                 _bmask = ~_bmask;
             } else {
                 _bmask = 0;
@@ -398,7 +398,7 @@ public:
 
         iterator& operator++() {
 #ifndef EMH_ITER_SAFE
-            if (_from == static_cast<size_type>(-1))
+            if (EMH_UNLIKELY(_from == static_cast<size_type>(-1)))
                 init();
 #endif
             _bmask &= _bmask - 1;
@@ -408,7 +408,7 @@ public:
 
         iterator operator++(int) {
 #ifndef EMH_ITER_SAFE
-            if (_from == static_cast<size_type>(-1))
+            if (EMH_UNLIKELY(_from == static_cast<size_type>(-1)))
                 init();
 #endif
             iterator old = *this;
@@ -428,13 +428,14 @@ public:
 
     private:
         void goto_next_element() {
-            if (_bmask != 0) {
+            if (EMH_LIKELY(_bmask != 0)) {
                 _bucket = _from + CTZ(_bmask);
                 return;
             }
 
             do {
-                memcpy(&_bmask, _map->_bitmask + (_from += SIZE_BIT) / SIZE_BIT * sizeof(size_t), sizeof(_bmask));
+                _from += SIZE_BIT;
+                memcpy(&_bmask, _map->_bitmask + (_from >> 3), sizeof(_bmask));
                 _bmask = ~_bmask;
             } while (_bmask == 0);
 
@@ -470,8 +471,8 @@ public:
         void init() {
             _from = (_bucket / SIZE_BIT) * SIZE_BIT;
             if (_bucket < _map->bucket_count()) {
-                memcpy(&_bmask, _map->_bitmask + _from / SIZE_BIT * sizeof(size_t), sizeof(_bmask));
-                _bmask |= (1ull << _bucket % SIZE_BIT) - 1;
+                memcpy(&_bmask, _map->_bitmask + (_from >> 3), sizeof(_bmask));
+                _bmask |= (1ull << (_bucket % SIZE_BIT)) - 1;
                 _bmask = ~_bmask;
             } else {
                 _bmask = 0;
@@ -482,7 +483,7 @@ public:
 
         const_iterator& operator++() {
 #ifndef EMH_ITER_SAFE
-            if (_from == static_cast<size_type>(-1))
+            if (EMH_UNLIKELY(_from == static_cast<size_type>(-1)))
                 init();
 #endif
             goto_next_element();
@@ -491,7 +492,7 @@ public:
 
         const_iterator operator++(int) {
 #ifndef EMH_ITER_SAFE
-            if (_from == static_cast<size_type>(-1))
+            if (EMH_UNLIKELY(_from == static_cast<size_type>(-1)))
                 init();
 #endif
             const_iterator old(*this);
@@ -509,13 +510,14 @@ public:
     private:
         void goto_next_element() {
             _bmask &= _bmask - 1;
-            if (_bmask != 0) {
+            if (EMH_LIKELY(_bmask != 0)) {
                 _bucket = _from + CTZ(_bmask);
                 return;
             }
 
             do {
-                memcpy(&_bmask, _map->_bitmask + (_from += SIZE_BIT) / SIZE_BIT * sizeof(size_t), sizeof(_bmask));
+                _from += SIZE_BIT;
+                memcpy(&_bmask, _map->_bitmask + (_from >> 3), sizeof(_bmask));
                 _bmask = ~_bmask;
             } while (_bmask == 0);
 
@@ -732,8 +734,17 @@ public:
         size_t bmask;
         memcpy(&bmask, _bitmask, sizeof(bmask));
         bmask = ~bmask;
+#if defined(__clang__)
+        if (EMH_LIKELY(bmask != 0)) {
+            iterator it(this, static_cast<size_type>(CTZ(bmask)));
+            it._from = 0;
+            it._bmask = bmask;
+            return it;
+        }
+#else
         if (bmask != 0)
             return {this, static_cast<size_type>(CTZ(bmask))};
+#endif
 
         iterator it(this, sizeof(bmask) * 8 - 1);
         it.init();
@@ -749,8 +760,18 @@ public:
         size_t bmask;
         memcpy(&bmask, _bitmask, sizeof(bmask));
         bmask = ~bmask;
+#if defined(__clang__)
+        if (EMH_LIKELY(bmask != 0)) {
+            const auto bucket = static_cast<size_type>(CTZ(bmask));
+            const_iterator it(this, bucket);
+            it._from = 0;
+            it._bmask = bmask;
+            return it;
+        }
+#else
         if (bmask != 0)
             return {this, static_cast<size_type>(CTZ(bmask))};
+#endif
 
         iterator it(this, sizeof(bmask) * 8 - 1);
         it.init();
