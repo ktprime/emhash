@@ -14,7 +14,7 @@
 - 探针长度:lf 0.875→0.75 差距不收敛(2.1×→2.7×),"组内空位提前终止"假说被否定
 **根因判定**:访存模式——每次探针摸 `_blocks`(fingerprints+index,跨 2 缓存行)+ `_pairs` + `_coords` 三个独立数组;h7 位图 word 覆盖 64 桶缓存复用率高。另插入侧 `relocate()` 占 26.7% Ir(17 次 rehash 逐 slot 搬移,单次 ~2.9M Ir)。
 **布局实锤**(立项依据):`group_block` = 16B fingerprints + 8B overflows + **64B uint32 index[16]** = 88B,static_assert 锁死——**每个组必然跨 2 个缓存行**,命中路径(fingerprints 行 + index 行)+ pairs 行 = 每次探针最少 3 行。h7 每次 = 位图行 + pairs 行 = 2 行,且位图行被 64 桶共享。
-**同布局横向验证**(2026-11-28 补充):vendored martin udm 5.3.3([unordered_dense.h L828-848](../thirdparty/martin/unordered_dense.h))是**同一套布局**——basic_group 16 fingerprints + 8 overflows + 64B uint32 index[16],static_assert 88 一字不差;h9 的 group_block 即源于此设计。四项 update 密集块 h9 与 martin 几乎逐项重合(Distinct2 37.76/37.39、CreateInsert 32.77/30.16、udb3 17.49/16.51、AccQuad copy 1.46/1.37),88B 跨行布局的指纹清晰可辨。上游 martinus 在 design.md 中是明知此 tradeoff 而选(换 erase 零搬移 + 迭代局部性)——**故这是设计级代价而非实现缺陷**。修正:早期"MARTIN 为 8B bucket 线性探测"的说法是 udm 4.x 结构,5.x 已换 group 布局,作废。h7 的优势由 4 个独立实现(h7 vs h9/udm/emilib/boost)交叉验证成立。
+**同布局横向验证**(2026-11-28 补充):vendored martin udm 5.3.3([unordered_dense.h L828-848](../../thirdparty/martin/unordered_dense.h))是**同一套布局**——basic_group 16 fingerprints + 8 overflows + 64B uint32 index[16],static_assert 88 一字不差;h9 的 group_block 即源于此设计。四项 update 密集块 h9 与 martin 几乎逐项重合(Distinct2 37.76/37.39、CreateInsert 32.77/30.16、udb3 17.49/16.51、AccQuad copy 1.46/1.37),88B 跨行布局的指纹清晰可辨。上游 martinus 在 design.md 中是明知此 tradeoff 而选(换 erase 零搬移 + 迭代局部性)——**故这是设计级代价而非实现缺陷**。修正:早期"MARTIN 为 8B bucket 线性探测"的说法是 udm 4.x 结构,5.x 已换 group 布局,作废。h7 的优势由 4 个独立实现(h7 vs h9/udm/emilib/boost)交叉验证成立。
 **改造选项**:(a) index 改 uint16 分段寻址(需处理 >65535 元素,复杂,可同时惠及 h9 与 vendored udm);(b) GROUP_SIZE 降到 12 使 fingerprints+index 恰好 60B 塞进单行(牺牲组密度);(c) 接受现状,update 密集场景由 h7 承担。
 **同模式佐证**:martin 对 h7 亦保持 2×+(与 lf 无关)——密集更新天然偏向位图+链式布局。
 **⬇ 2026-11-29 降级**:lserver 的三个垫底档(Distinct2 37.76 / CreateInsert 32.77 / udb3 17.49)在 14700F **双编译器上全部为中游**(10.7-11.1 / 10.7-11.1 / 4.5-4.6s),确认为服务器特有伪象。孤立复现实验(anomaly9 dist)的 ~3× 差距**双编译器成立**(clang 1.93/0.64=3.0×;gcc 0.86/0.27=**3.2×**)——布局代价真实存在,但在混合 workload 中稀释为 1.3×(14700F Distinct2:h9 10.99/10.67 vs h7 7.84/8.43)。**group_block 改造立项按 1.3× 量级评估,优先级低**;选项 (c) 是当前合理选择。
@@ -39,7 +39,7 @@
 
 ## benchmark sink bug(2026-11-29 修订,影响重大)
 
-[randomFindInternal](../bench/martin_bench.cpp) 原实现 `(void)num_found; return hmap.size()`——155M 次 count() 无可观察副作用,编译器可删:
+[randomFindInternal](../../bench/martin_bench.cpp) 原实现 `(void)num_found; return hmap.size()`——155M 次 count() 无可观察副作用,编译器可删:
 - **gcc**:h7/h8/emilib4 的 count 小而可完整内联 → 整个 find 循环删除,gserver 报 0.00s
 - **clang**:同理由删除循环内 count 工作、保留 rng 骨架 → lserver 报 0.58s 假快;组扫描系(h9/martin/emilib)count 无法证明为纯 → 保留真实 3.2-4.1s
 - **伪象后果**:lserver"stage1 h7 0.58 vs h9 3.45 = 6×"全部作废

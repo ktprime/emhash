@@ -294,6 +294,7 @@ See [tests/README.md](tests/README.md) for detailed instructions.
 | [Migration Guide](docs/migration_guide.md) | Migrating from std::unordered_map |
 | [Performance Tracking](docs/performance_tracking.md) | Version-by-version benchmark history, regression policy |
 | [Architecture Decisions (ADR)](docs/adr/README.md) | Why we chose open addressing, header-only, emhash8 layout, etc. |
+| [Engineering Notes](docs/index.md#engineering-notes) | Dated optimization records, A/B measurements and rejected directions |
 
 ---
 

@@ -97,7 +97,7 @@ map.reserve(expected_size);
 |----------|-------------------|--------|
 | General purpose, integer keys | `emhash7` | Best all-around performance |
 | Complex/large keys or values | `emhash8` | Dense iteration, no per-bucket overhead |
-| Read-heavy, SIMD-friendly keys | `emilib::HashMap` | H2 tag filtering reduces key comparisons |
+| Read-heavy, SIMD-friendly keys | `emilib1::HashMap` | H2 tag filtering reduces key comparisons |
 | Need high load factor (>0.9) | `emhash7` | Native support up to 0.999 |
 | Frequent insert/erase cycles | `emhash7` | No tombstones, no degradation |
 

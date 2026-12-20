@@ -134,9 +134,10 @@ The repository root is the only CMake entry (`-DWITH_BENCHMARKS=ON`):
 | `bs` | `bench/bstring.cpp` |
 | `bi` | `bench/buint64.cpp` |
 | `jbench` | `bench/hash_join2.cpp` (OpenMP when available) |
+| `udm_bench` | `bench/multi_map_bench.cpp` (UDM-style multi-map comparison) |
 
 `bench/framework/` adds the reproducible `emhash_bench` harness and the paired
-A/B runner. CI configures `WITH_BENCHMARKS` and syntax-checks the seven sources;
+A/B runner. CI configures `WITH_BENCHMARKS` and syntax-checks the eight sources;
 actual benchmark runs stay local because they use `-march=native` and LTO.
 
 ---
@@ -150,7 +151,7 @@ actual benchmark runs stay local because they use `-march=native` and LTO.
 | Stress | 6 | `tests/stress/` | `.github/test-list.sh` → `STRESS_TESTS` |
 | Attack | 2 | `tests/attack/` | `.github/test-list.sh` → `ATTACK_TESTS` (with `EMH_SAFE_PSL`) |
 | Fuzz | 5 | `tests/fuzz/` | `-DEMHASH_ENABLE_FUZZ=ON` |
-| Benchmarks | 7 + framework | `bench/` | `-DWITH_BENCHMARKS=ON` |
+| Benchmarks | 8 + framework | `bench/` | `-DWITH_BENCHMARKS=ON` |
 
 ---
 
@@ -185,7 +186,7 @@ iterator-pair constructor use the `ExtendedIntSets` subset instead.
 1. **Quick validation**: `cmake -B build -S tests && cmake --build build --target quick_test`
 2. **Stress**: `cmake --build build --target stress_test`
 3. **Attack**: `cmake --build build --target attack_test`
-4. **Local CI (all unit tests, g++/clang)**: `bash scripts/ci_local.sh [clang++]`
+4. **Local CI (unit + memory tests + debug harness, g++/clang)**: `bash scripts/ci_local.sh [clang++]`
 5. **Fuzzing**: `cmake -B build_fuzz -S tests -DEMHASH_ENABLE_FUZZ=ON && cmake --build build_fuzz` (clang)
 6. **Benchmarks**: `cmake -B build -DWITH_BENCHMARKS=ON && cmake --build build --target mbench`
 

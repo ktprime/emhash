@@ -35,7 +35,7 @@ g++ -std=c++17 -O2 -I../../include basic_map.cpp -o basic_map
 | `emhash/hash_set3.hpp` | `emhash3::HashSet<K>` | Alternative probing strategy |
 | `emhash/hash_set4.hpp` | `emhash4::HashSet<K>` | Enhanced linked-bucket HashSet |
 | `emhash/hash_set8.hpp` | `emhash8::HashSet<K>` | Split-index + dense pairs, fast iteration |
-| `emilib/emihmap1.hpp` | `emilib::HashMap<K,V>` | SIMD-accelerated, inline probe depth |
+| `emilib/emihmap1.hpp` | `emilib1::HashMap<K,V>` | SIMD-accelerated, inline probe depth |
 | `emilib/emihmap2.hpp` | `emilib2::HashMap<K,V>` | SIMD-accelerated, high load factor |
 | `emilib/emihmap3.hpp` | `emilib3::HashMap<K,V>` | SIMD-accelerated, balanced default |
 | `emilib/emihmap4.hpp` | `emilib4::HashMap<K,V>` | Experimental Swiss-table variant |

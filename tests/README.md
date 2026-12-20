@@ -187,7 +187,7 @@ g++ -std=c++17 -fsanitize=address -I../include -Icommon \
 | Implementation | Namespace | Header |
 |---------------|-----------|--------|
 | emhash5/6/7/8/9 HashMap | `emhash5`/`emhash6`/`emhash7`/`emhash8`/`emhash9` | `emhash/hash_table5.hpp` … `hash_table9.hpp` |
-| emilib HashMap | `emilib` / `emilib2` / `emilib3` / `emilib4` | `emilib/emihmap1.hpp` / `emihmap2.hpp` / `emihmap3.hpp` / `emihmap4.hpp` |
+| emilib HashMap | `emilib1` / `emilib2` / `emilib3` / `emilib4` | `emilib/emihmap1.hpp` / `emihmap2.hpp` / `emihmap3.hpp` / `emihmap4.hpp` |
 | emhash HashSet | `emhash2` / `emhash3` / `emhash4` / `emhash8` | `emhash/hash_set2.hpp` / `hash_set3.hpp` / `hash_set4.hpp` / `hash_set8.hpp` |
 | emilib HashSet | `emilib2` / `emilib3` | `emilib/emihset2.hpp` / `emihset3.hpp` |
 

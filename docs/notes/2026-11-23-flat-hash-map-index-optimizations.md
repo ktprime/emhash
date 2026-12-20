@@ -159,7 +159,7 @@
 
 ## 5. 映射到本仓库（现状 → 建议动作）
 
-### emilib1（`include/emilib/emihmap1.hpp`，namespace `emilib`）
+### emilib1（`include/emilib/emihmap1.hpp`，namespace `emilib1`）
 - 现状：15/16 槽 + 组内联 probe depth（第 16 字节）；tombstone；miss 靠 probe depth 停止；
   指纹 `key_hash % 253 + EFILLED`；`_states` 与 `_pairs` 分开分配。
 - 文章定位：最接近"plain SwissTable"，32k octave 各列中游；**churn 反而好**（0.93 / 500k 时 0.70），

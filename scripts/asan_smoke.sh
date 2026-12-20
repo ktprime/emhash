@@ -1,7 +1,8 @@
 #!/bin/bash
 # ASan + UBSan smoke test — 编译所有 FAST_TESTS，用 sanitizer 跑一遍
 set -e
-cd /mnt/d/emhash
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+cd "$SCRIPT_DIR/.."
 
 CXX=${1:-clang++-20}
 echo "=== ASan/UBSan smoke with $CXX ==="

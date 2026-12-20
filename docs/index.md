@@ -34,3 +34,4 @@ Dated analysis notes from optimization sessions:
 - [2026-11-23 — Flat hash map index optimizations](notes/2026-11-23-flat-hash-map-index-optimizations.md)
 - [2026-11-28 — emihmap2 churn analysis](notes/2026-11-28-emihmap2-churn-analysis.md)
 - [2026-11-28 — lserver issues](notes/2026-11-28-lserver-issues.md)
+- [2026-12-19 — emhash7 iterator / emhash9 home optimization history](notes/2026-12-19-optimization-history-emhash7-iterator-emhash9-home.md)

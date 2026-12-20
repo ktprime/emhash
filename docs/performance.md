@@ -10,6 +10,11 @@ single best-of-3 wall-clock numbers without a recorded variance, so use them
 for rough ranking only. CPU frequency scaling, allocator, WSL virtualization and
 key distribution can change the ordering.
 
+Recent optimizations (`emhash7` clang iterator init, `emhash9` home-group
+distribution for consecutive integer keys) are recorded with their paired-A/B
+deltas in [notes/2026-12-19](notes/2026-12-19-optimization-history-emhash7-iterator-emhash9-home.md)
+and [performance_tracking.md](performance_tracking.md#optimization-checkpoints-paired-ab).
+
 Build flags: `-O3 -march=native -DNDEBUG -std=c++17`
 
 Workload: 10M `uint64_t` keys mapped to `uint64_t` values; each phase runs 10M
@@ -109,17 +114,3 @@ Test environment: AMD Ryzen 7 5800H / WSL2 Ubuntu 22.04 / GCC 16.0.1, `-O3 -marc
 >
 > Other hash maps (absl, phmap, ska, tsl, robin_hood) cannot run at 0.999 LF —
 > they either cap `max_load_factor` at ~0.875 or suffer catastrophic clustering.
-
-## Performance Charts
-
-### Integer Key Performance
-
-![int64_t benchmark](images/int64_t.png)
-
-### String Key Performance
-
-![string benchmark](images/string_int.png)
-
-### Structure Layout
-
-![Struct layout](images/Struct_int64_t.png)

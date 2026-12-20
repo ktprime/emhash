@@ -105,7 +105,7 @@ map_template() {
         emhash7) echo "emhash7::HashMap" ;;
         emhash8) echo "emhash8::HashMap" ;;
         emhash9) echo "emhash9::HashMap" ;;
-        emilib1) echo "emilib::HashMap" ;;
+        emilib1) echo "emilib1::HashMap" ;;
         emilib2) echo "emilib2::HashMap" ;;
         emilib3) echo "emilib3::HashMap" ;;
         emilib4) echo "emilib4::HashMap" ;;

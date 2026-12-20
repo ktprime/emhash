@@ -13,7 +13,7 @@
 
 ### What is the difference between emhash and emilib?
 
-| Aspect | emhash (5/6/7/8) | emilib (1/2/3) |
+| Aspect | emhash (5/6/7/8/9) | emilib (1/2/3/4) |
 |--------|-------------------|-----------------|
 | Collision resolution | Linked-bucket chains | Swiss-table-style byte probing |
 | SIMD usage | Limited (CTZ/bitmask) | Pervasive (H2 tag filtering, iteration) |
@@ -105,7 +105,7 @@ std::unordered_map<uint64_t, uint32_t>  // same node size as <uint64_t, uint64_t
 
 ### Which C++ standards are supported?
 
-emhash requires **C++17 or later**. All versions (emhash5, emhash6, emhash7, emhash8) support C++17 and C++23.
+emhash requires **C++17 or later**. All versions (emhash5-9 and emilib1-4) support C++17 and C++23.
 
 ### Which compilers are supported?
 

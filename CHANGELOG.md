@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Release artifacts now include `emhash.hpp.sha256`; `scripts/ci_local.sh` runs the same unit+memory list as CI via `.github/test-list.sh`, and `check_ci_registration.py` verifies that each job actually expands the arrays in build/run loops or CMake targets
 
 ### Changed
+- **Breaking:** the `HashMap` namespace in `emihmap1.hpp` was renamed from `emilib` to `emilib1` (matching the header name and the `emilib2`/`emilib3`/`emilib4` siblings; the `EMILIB1_META32` variant in `emihmap1m.hpp` already lives in `emilib1m`); tests, benchmarks, tools and docs were updated. The opt-in `emihmap1d.hpp` append-only variant keeps the `emilib` namespace
 - emhash6/7 `at(key)` now forwards its template parameter to the lookup instead of taking `key_type`; emhash6/7 hashing/equality use a compatible key directly when the hasher/equality accepts it, and emhash9 adds heterogeneous `at`/`equal_range`/pointer-form `try_get` plus direct-hash/equality paths. README and `docs/api.md` now describe the actual per-map matrix
 - `WITH_BENCHMARKS` optimization flags are target-scoped to benchmark executables, so enabling benchmarks no longer forces LTO/`-march=native`/`/arch:AVX2` on examples and tests; examples link `emhash::emhash`
 - emilib3 map/set shared SIMD constants and macro guards no longer depend on include order (`emihset3.hpp` before `emihmap3.hpp` previously failed to compile); emhash `EMH_LIKELY`/`EMH_ASSUME` definitions respect existing emilib definitions in mixed-TU builds

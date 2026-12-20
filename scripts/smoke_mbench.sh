@@ -7,7 +7,7 @@ EF=${3:-8}
 TO=${4:-240}
 shift 4 2>/dev/null || shift $#
 LOG=/tmp/mb_smoke_$SF.log
-cd /mnt/d/emhash/bench || exit 1
+cd "$(dirname "$0")/../bench" || exit 1
 timeout "$TO" "$BIN" -b"$SF" -e"$EF" "$@" > "$LOG" 2>&1
 rc=$?
 echo "exitcode=$rc lines=$(wc -l < "$LOG")"

@@ -9,7 +9,7 @@ performance evolution and detect regressions.
 |-----------|---------------|
 | CPU | AMD Ryzen 7 5800H (8 cores / 16 threads) |
 | OS | WSL2 Ubuntu 22.04 (x86_64) |
-| Compiler | GCC 16.0.1 |
+| Compiler | GCC 16.0.1 (absolute tables); paired A/B also run with `clang++-20` |
 | Build | `-O3 -march=native -DNDEBUG -std=c++17` |
 
 ## Baseline: commit 63f41785 (2026-12-06)
@@ -44,6 +44,19 @@ values, 10M operations per phase after `reserve(N)`, best of 3 runs, and a
 > [performance.md](performance.md#excellent-performance-at-high-load-factors)
 > for the runnable snippet.
 
+## Optimization Checkpoints (Paired A/B)
+
+The rows below are **relative** paired-A/B deltas (same binary layout, alternating
+runs, median of 7 rounds), not absolute ms measurements, so they are not
+comparable with the baseline tables above. Details, environment and rejected
+directions are in
+[notes/2026-12-19](notes/2026-12-19-optimization-history-emhash7-iterator-emhash9-home.md).
+
+| Date | Commit | Change | Measured effect | Trade-off / note |
+|------|--------|--------|-----------------|------------------|
+| 2026-12-19 | `bf47af68` | `emhash7` iterator: branch hints, `_from >> 3` address math, clang-only eager `begin()/cbegin()` init | clang: all 6 cases improved, `IterateIntegers` min +14.8% / median +20.8%, 6-case geomean ~+3.1% | clang-only path; gcc kept the lazy-init codegen to avoid regressions |
+| 2026-12-19 | `64114c0d` | `emhash9` `home_of`: `(low32(hash) ^ high32(hash)) & mask` | consecutive integer keys n=500K: churn -23%, hit -44%, bump -61% (gcc + clang) | small tables (1K/32K) +5%..+18%; random key pools within ±10% noise |
+
 ## How to Run Benchmarks Locally
 
 ```bash
@@ -59,6 +72,15 @@ g++ -O3 -march=native -DNDEBUG -DABSL_HMAP=1 -std=c++17 \
 
 # High load factor: build the snippet from docs/performance.md with
 # -I../include and the same optimization flags
+
+# UDM-style multi-map comparison (build / find / churn / iterate / memory)
+cmake -B build -DWITH_BENCHMARKS=ON
+cmake --build build --target udm_bench
+./build/udm_bench --base 1000000 --rounds 3 --csv /tmp/maps.csv
+
+# Paired A/B single-map harness (see bench/framework/README.md)
+./bench/framework/build_single.sh --maps emhash9,emhash7 --ops find_hit,iterate
+./bench/framework/ab.sh <binA> <binB> find_hit emhash9 int64 100000
 ```
 
 ## Recording New Results

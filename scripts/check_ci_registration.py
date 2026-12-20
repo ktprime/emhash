@@ -5,7 +5,8 @@
 script verifies:
 
   1. every tests/{unit,memory,stress,attack}/test_*.cpp is registered in the
-     matching array of test-list.sh, and every array entry exists on disk;
+     matching array of test-list.sh, and every array entry (including the
+     DEBUG_TESTS harness under tests/debug/) exists on disk;
   2. the comprehensive jobs consume the SSOT list in an executable form:
      build/asan/coverage/msan must expand the arrays in for-loops, and
      windows-msvc must also pass them as CMake targets (merely mentioning an
@@ -152,6 +153,12 @@ def main():
         for name in listed:
             if name not in disk:
                 errors.append(f"{arr} entry '{name}' has no tests/{d}/{name}.cpp")
+
+    # Debug harness entries live in tests/debug/ and are compiled directly by the
+    # CI build job (not through CTest); keep them verified too.
+    for name in arrays.get("DEBUG_TESTS", []):
+        if not (TESTS / "debug" / f"{name}.cpp").is_file():
+            errors.append(f"DEBUG_TESTS entry '{name}' has no tests/debug/{name}.cpp")
 
     # 2. Comprehensive jobs must consume the SSOT list.
     for wf, jobs in ARRAY_JOBS.items():

@@ -6,6 +6,7 @@
 bench/
 ├── *.cpp           # Official benchmarks (built by CMake WITH_BENCHMARKS=ON)
 ├── framework/      # Reproducible harness + paired A/B comparison tool (see framework/README.md)
+├── udm_ab/         # UDM-style churn/lookup workloads + emhash9 A/B runner
 └── README.md       # This file
 ```
 

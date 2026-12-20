@@ -32,6 +32,7 @@ nav:
       - 2026-11-23 Flat Hash Map Index Optimizations: notes/2026-11-23-flat-hash-map-index-optimizations.md
       - 2026-11-28 emihmap2 Churn Analysis: notes/2026-11-28-emihmap2-churn-analysis.md
       - 2026-11-28 lserver Issues: notes/2026-11-28-lserver-issues.md
+      - 2026-12-19 emhash7/emhash9 Optimization History: notes/2026-12-19-optimization-history-emhash7-iterator-emhash9-home.md
   - Architecture Decisions:
       - Overview: adr/README.md
       - ADR-001: Open Addressing: adr/001-use-open-addressing.md

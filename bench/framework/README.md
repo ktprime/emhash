@@ -4,7 +4,7 @@ A small, zero-dependency benchmark harness and a paired A/B comparison tool for
 the emhash/emilib hash tables.
 
 Everything lives here and does **not** touch `../` (the historical `bench/*.cpp`
-collection, `Makefile`, and the currently non-buildable `bench/emilib_bench/`).
+collection and `Makefile`).
 
 ## Why this exists
 

@@ -53,6 +53,7 @@ struct group_block {                   // 88 bytes, one group of 16 slots
 ## Primary Bucket Mapping
 
 - Primary bucket is assigned to `key_hash(key) & (bucket_count - 1)` (bucket counts are powers of two) and cannot be occupied by a displaced element
+- `emhash9` derives its home group from `(low32(hash) ^ high32(hash)) & mask` instead, so consecutive integer keys (whose `hash_int` high half is correlated) still spread across group blocks; its fingerprint byte and overflow class keep using the original low bits
 - All operations start searching from the primary bucket; the emilib variants align it down to the start of a SIMD group
 - Avoids circular displacement issues in cuckoo hashing
 
@@ -183,7 +184,7 @@ _pairs[]:   [KV][KV][   ][   ][KV]...            ← key-value pairs
 
 ### emihmap1: Group-Probing with Inline Probe Depth
 
-**Namespace:** `emilib` | **File:** `emilib/emihmap1.hpp`
+**Namespace:** `emilib1` | **File:** `emilib/emihmap1.hpp`
 
 #### Core Design
 
@@ -503,7 +504,7 @@ _erase(bucket):
 
 | Feature | emihmap1 | emihmap2 | emihmap3 | emihmap4 |
 |---------|----------|----------|----------|----------|
-| **Namespace** | `emilib` | `emilib2` | `emilib3` | `emilib4` |
+| **Namespace** | `emilib1` | `emilib2` | `emilib3` | `emilib4` |
 | **Probe tracking** | Inline (group trailer byte) | Separate `_offset[]` array | Global `_max_probe_length` | Quadratic probing |
 | **SIMD group utilization** | 15/16 slots (93.75%) | 16/16 slots (100%) | 15/16 slots (93.75%) | 16/16 slots (100%) |
 | **Early termination** | Per-group probe depth | Per-group offset + EEMPTY check | Group mask + global PSL | Group-level mask |
@@ -537,12 +538,12 @@ _erase(bucket):
 ### Usage
 
 ```cpp
-#include "emilib/emihmap1.hpp"  // namespace emilib
+#include "emilib/emihmap1.hpp"  // namespace emilib1
 #include "emilib/emihmap2.hpp"  // namespace emilib2
 #include "emilib/emihmap3.hpp"  // namespace emilib3
 #include "emilib/emihmap4.hpp"  // namespace emilib4
 
-emilib::HashMap<int, std::string> map1;
+emilib1::HashMap<int, std::string> map1;
 emilib2::HashMap<int, std::string> map2;
 emilib3::HashMap<int, std::string> map3;
 emilib4::HashMap<int, std::string> map4;

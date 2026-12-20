@@ -67,4 +67,28 @@ for src in "${FAST_TESTS[@]}"; do
     fi
 done
 echo "=== Ran $runned tests, $run_failed failed ==="
+
+# Debug harness: built only in CI's build job with -O0; keep it in the local gate
+# because a namespace/API break here compiles nowhere else in the fast list.
+echo ""
+echo "=== Debug harness ==="
+for src in "${DEBUG_TESTS[@]}"; do
+    bn=$(basename "$src")
+    if $CXX -std=c++17 -g -O0 -I../include -I. -Icommon "debug/${bn}.cpp" -o "/tmp/${CXX}_${bn}" 2>/tmp/build_err_${CXX}_${bn}.txt; then
+        echo "  OK  $bn"
+        if timeout 300 "/tmp/${CXX}_${bn}" >/tmp/run_${CXX}_${bn}.log 2>&1; then
+            echo "  PASS $bn"
+        else
+            rc=$?
+            echo "  FAIL $bn (exit=$rc)"
+            tail -5 /tmp/run_${CXX}_${bn}.log
+            failed=$((failed+1))
+        fi
+    else
+        echo "  FAIL $bn (debug/${bn}.cpp)"
+        tail -3 /tmp/build_err_${CXX}_${bn}.txt
+        failed=$((failed+1))
+    fi
+done
+echo "=== Total failures: $failed ==="
 exit $((failed != 0 || run_failed != 0))
