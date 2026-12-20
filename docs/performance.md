@@ -5,10 +5,11 @@
 Test environment: AMD Ryzen 7 5800H (16 threads) / WSL2 Ubuntu 22.04 / GCC 16.0.1
 
 Release context: measured during the 1.4.0 benchmark refresh (2026-12-12) and
-carried over unchanged for 1.4.1; it was **not** remeasured for 1.4.1. These are
-single best-of-3 wall-clock numbers without a recorded variance, so use them
-for rough ranking only. CPU frequency scaling, allocator, WSL virtualization and
-key distribution can change the ordering.
+carried over unchanged for 1.4.1; it was **not** remeasured for 1.4.1 or after
+the 2026-12-19 `emhash7`/`emhash9` optimizations. These are single best-of-3
+wall-clock numbers without a recorded variance, so use them for rough ranking
+only. CPU frequency scaling, allocator, WSL virtualization and key distribution
+can change the ordering.
 
 Recent optimizations (`emhash7` clang iterator init, `emhash9` home-group
 distribution for consecutive integer keys) are recorded with their paired-A/B

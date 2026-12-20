@@ -143,8 +143,10 @@ TEST_CASE("sanitizer: cross-implementation consistency emhash5 vs emilib1") {
     A a;
     B b;
     for (int k : keys) {
-        (void)a.emplace(k, k * 3);
-        (void)b.emplace(k, k * 3);
+        // unsigned wrap avoids signed-overflow UB in the test fixture itself
+        const int v = static_cast<int>(static_cast<unsigned>(k) * 3u);
+        (void)a.emplace(k, v);
+        (void)b.emplace(k, v);
     }
     CHECK(a.size() == b.size());
     for (int k : keys) {

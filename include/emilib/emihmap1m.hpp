@@ -31,11 +31,12 @@
 // byte) and the overflow bookkeeping lives next to the states instead of in
 // separate arrays.
 //
-// EXPERIMENTAL / UNSUPPORTED: no dedicated correctness or performance gate in
-// CI and no stability guarantee. It is installed with the public emilib tree
-// but deliberately omitted from the amalgamated header; define
-// EMILIB1_META32 to make emihmap1.hpp select it. Production users should use
-// the default emihmap1.hpp implementation.
+// EXPERIMENTAL / UNSUPPORTED: basic correctness is covered by
+// tests/unit/test_emilib1m.cpp (plus lifecycle tests), but there is no
+// dedicated CI performance gate and no stability guarantee. It is installed
+// with the public emilib tree but deliberately omitted from the amalgamated
+// header; define EMILIB1_META32 to make emihmap1.hpp select it. Production
+// users should use the default emihmap1.hpp implementation.
 //
 // The 32B metadata layout is inspired by indivi::containers (MIT License); this header is
 // maintained in-tree and is not a vendored copy of that project.

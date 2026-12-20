@@ -19,6 +19,12 @@ Source: [performance.md](performance.md), measured with the same harness as
 values, 10M operations per phase after `reserve(N)`, best of 3 runs, and a
 `volatile` sink consuming every result so no loop is optimized away.
 
+> **Status**: historical baseline (1.4.0 refresh, 2026-12-12; carried into
+> 1.4.1). It has not been re-measured since the 2026-12-19 `emhash7`/`emhash9`
+> optimizations. Use the paired A/B checkpoints below for changes after that
+> date; refresh this table with a 3-repeat median run before citing absolute
+> numbers for current HEAD.
+
 ### Throughput (10M elements, integer keys, ms — lower is better)
 
 | Operation | emhash5 | emhash6 | emhash7 | emhash8 | emhash9 | emilib2 | phmap | absl | std::unordered_map |

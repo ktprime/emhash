@@ -1,6 +1,6 @@
-// Debug test for all 7 hash map implementations
+// Debug test for all hash map implementations
 // Tests: chain integrity, erase correctness, find after rehash, edge cases
-// Compile: g++ -std=c++17 -g -O0 -fsanitize=address -I../.. debug_all_maps.cpp -o debug_all_maps
+// Compile: g++ -std=c++17 -g -O0 -fsanitize=address -I../include tests/debug/debug_all_maps.cpp -o debug_all_maps
 //
 // Hash maps tested:
 //   - emhash5::HashMap (hash_table5.hpp)

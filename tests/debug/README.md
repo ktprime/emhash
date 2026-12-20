@@ -1,7 +1,8 @@
 # Debug Tools
 
-This directory contains debugging and reproduction tools for emhash. These are
-**not** part of the CI test suite and are not built by CMakeLists.txt.
+This directory contains debugging and reproduction tools for emhash. They are
+not registered with CTest or built by CMakeLists.txt; `debug_all_maps.cpp` is
+compiled and run directly by the CI build job (other files are local scratch).
 
 ## Tracked files (committed to git)
 

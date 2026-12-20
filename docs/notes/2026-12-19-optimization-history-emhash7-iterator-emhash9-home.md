@@ -6,7 +6,7 @@
 
 - 环境：WSL2 Ubuntu 22.04，`g++-16` / `clang++-20`，`-O3 -march=native -DNDEBUG`。
 - 正确性门禁：
-  - `scripts/ci_local.sh`：24 个 `FAST_TESTS` 构建 + 运行（另含 `debug_all_maps`）；
+  - `scripts/ci_local.sh`：26 个 `FAST_TESTS` 构建 + 运行（另含 `debug_all_maps`）；
   - `scripts/asan_smoke.sh`：clang++-20 ASan/UBSan 跑 `FAST_TESTS`；
   - `bench/framework` 的 `bench_single` 单 map 单工作负载二进制 + `ab.sh` 交替配对 A/B；
   - `bench/udm_ab/emhash9_bench.cpp`：复用 UDM 官方 churn/build/lookups 负载，`run_emhash9_bench.sh` 做交替 7 轮中位数对比；

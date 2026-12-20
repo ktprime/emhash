@@ -199,7 +199,7 @@ Consider emilib2 (Swiss Table) if:
 - **Stable / supported**: emhash5–8 maps, emhash2/3/4/8 sets, emilib1–3 maps, emilib2/3 sets.
 - **New / less battle-tested**: emhash9 map — dedicated tests and benchmarks, but a shorter production track record.
 - **Experimental**: emilib4 map — see [ADR 007](docs/adr/007-emihmap4-swiss-table-experiment.md).
-- **Opt-in / unsupported**: `emihmap1d` and `emihmap1m` are selectable only through `EMH_MAP1_APPEND_ONLY` / `EMILIB1_META32`; they have no dedicated tests or benchmarks and may change without notice.
+- **Opt-in / unsupported**: `emihmap1d` and `emihmap1m` are selectable only through `EMH_MAP1_APPEND_ONLY` / `EMILIB1_META32`; they have basic correctness tests (`test_emilib1d` / `test_emilib1m`) but no dedicated benchmarks and may change without notice.
 
 ### Feature Matrix
 

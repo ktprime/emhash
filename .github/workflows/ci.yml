@@ -347,6 +347,12 @@ jobs:
           done
         shell: bash
 
+      - name: Smoke-check udm_ab emhash9 bench
+        run: |
+          g++ -std=c++20 -O2 -DNDEBUG -Iinclude bench/udm_ab/emhash9_bench.cpp -o /tmp/emhash9_udm_bench
+          /tmp/emhash9_udm_bench --contig SMOKE hit 2000 1
+        shell: bash
+
   # ==========================================================================
   # Conan package: create the recipe and compile a consumer against the
   # packaged tree. The emilib containers include sibling .h files by name

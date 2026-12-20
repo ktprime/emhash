@@ -1,7 +1,9 @@
-// EXPERIMENTAL: opt-in via EMH_MAP1_APPEND_ONLY. It has no dedicated unit test or
-// benchmark in this repository and is not part of the supported public surface;
-// it is built only through emihmap1.hpp's opt-in switch. It is installed with the
-// public emilib tree but deliberately omitted from the amalgamated header.
+// EXPERIMENTAL: opt-in via EMH_MAP1_APPEND_ONLY. It has no dedicated benchmark
+// in this repository and is not part of the supported public surface; basic
+// correctness is covered by tests/unit/test_emilib1d.cpp and the header
+// self-containment check. It is built only through emihmap1.hpp's opt-in switch.
+// It is installed with the public emilib tree but deliberately omitted from the
+// amalgamated header.
 //
 // Storage layout differs from emihmap1.hpp: keys/values live in an append-only
 // pair array, while the bucket array only stores 1-byte SIMD states plus a

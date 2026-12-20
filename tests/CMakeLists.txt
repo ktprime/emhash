@@ -223,9 +223,9 @@ add_custom_target(emhash_test_help
     COMMAND ${CMAKE_COMMAND} -E echo "  all_tests     - all tests"
 )
 
-#Debug targets are excluded from CI — they depend on uncommitted scratch files.
-#To build locally : cmake - B build&& cmake-- build build-- target debug_xxx
-#(only if the corresponding debug/*.cpp files exist locally)
+# Debug harnesses (tests/debug/debug_all_maps.cpp) are not registered with CTest
+# or wired as CMake targets. The CI build job compiles and runs debug_all_maps
+# directly; see tests/debug/README.md for local build commands.
 
 # ----------------------------------------------------------------------------
 # Google Benchmark (optional, off by default) — unchanged

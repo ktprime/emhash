@@ -109,9 +109,9 @@ emhash requires **C++17 or later**. All versions (emhash5-9 and emilib1-4) suppo
 
 ### Which compilers are supported?
 
-- **GCC** 7+ (tested: 11, 12, 13)
-- **Clang** 6+ (tested: 16, 17, 18)
-- **MSVC** 2019+ (Visual Studio 16+)
+- **GCC** 7+ (CI: Ubuntu latest `g++`; local testing: GCC 16)
+- **Clang** 6+ (CI: Ubuntu latest `clang++`; local testing: Clang 20)
+- **MSVC** 2019+ (Visual Studio 16+; CI: `windows-msvc`)
 - **MinGW GCC** 10+
 
 ### Can I use a custom allocator?

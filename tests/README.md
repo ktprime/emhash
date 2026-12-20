@@ -46,7 +46,7 @@ tests/
 
 | Directory | Files | Purpose |
 |-----------|-------|---------|
-| `unit/` | test_crud, test_iterators, test_copy_move, test_reserve_clear, test_edge_cases, test_special_keys, test_string_keys, test_full_api, test_allocator, test_hashset, test_api_coverage, test_api_contract, test_std_subset, test_small_data, test_iterator_invalidation, test_stress_correctness, test_emilib_lifecycle, test_ht8_optimizations, test_ht8_hetero, test_emhash9, test_lru | Core API correctness across all implementations |
+| `unit/` | test_crud, test_iterators, test_copy_move, test_reserve_clear, test_edge_cases, test_special_keys, test_string_keys, test_full_api, test_allocator, test_hashset, test_api_coverage, test_api_contract, test_std_subset, test_small_data, test_iterator_invalidation, test_stress_correctness, test_emilib_lifecycle, test_ht8_optimizations, test_ht8_hetero, test_emhash9, test_lru, test_emilib1d, test_emilib1m | Core API correctness across all implementations (includes opt-in emilib1 variants) |
 | `memory/` | test_sanitizer, test_string_key_leak, test_lifecycle_audit | ASan/MSan/UBSan scenarios, LeakTracker balance, lifecycle audit |
 | `stress/` | test_stress_all, test_highload, test_bad_hash, test_reserve_fix, test_million_stress, test_complex_conditions | Randomized stress with oracle comparison |
 | `attack/` | test_hash_attack, test_collision_hardening | Collision attack correctness + performance |

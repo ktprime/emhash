@@ -4,6 +4,10 @@
 **范围**：`bench/framework/` 新建，不含 `bench/` 既有历史文件
 **状态**：已完成并通过端到端验证
 
+> **历史快照**：本文记录 2026-09-19 的框架建设过程与当时状态。文中提到的
+> `bench/emilib_bench/` 等目录后来已删除，当前结构与方法学以
+> [bench/framework/README.md](README.md) 和 [bench/README.md](../README.md) 为准。
+
 ---
 
 ## 1. 背景与动机

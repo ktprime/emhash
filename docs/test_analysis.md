@@ -137,8 +137,10 @@ The repository root is the only CMake entry (`-DWITH_BENCHMARKS=ON`):
 | `udm_bench` | `bench/multi_map_bench.cpp` (UDM-style multi-map comparison) |
 
 `bench/framework/` adds the reproducible `emhash_bench` harness and the paired
-A/B runner. CI configures `WITH_BENCHMARKS` and syntax-checks the eight sources;
-actual benchmark runs stay local because they use `-march=native` and LTO.
+A/B runner. CI configures `WITH_BENCHMARKS` and syntax-checks the eight sources,
+and smoke-runs `bench/udm_ab/emhash9_bench.cpp`; the remaining `udm_ab` scripts
+are upstream UDM reference copies. Actual benchmark measurements stay local
+because they use `-march=native` and LTO.
 
 ---
 
@@ -146,7 +148,7 @@ actual benchmark runs stay local because they use `-march=native` and LTO.
 
 | Category | Files | Location | Entry point |
 |----------|-------|----------|-------------|
-| Unit | 21 | `tests/unit/` | `.github/test-list.sh` → `UNIT_TESTS` |
+| Unit | 23 | `tests/unit/` | `.github/test-list.sh` → `UNIT_TESTS` |
 | Memory | 3 | `tests/memory/` | `.github/test-list.sh` → `MEMORY_TESTS` |
 | Stress | 6 | `tests/stress/` | `.github/test-list.sh` → `STRESS_TESTS` |
 | Attack | 2 | `tests/attack/` | `.github/test-list.sh` → `ATTACK_TESTS` (with `EMH_SAFE_PSL`) |
@@ -178,6 +180,10 @@ actual benchmark runs stay local because they use `-march=native` and LTO.
 `emhash3::HashSet` is in the shared integer/string set lists for the core
 surface; tests that need `merge`, `erase_if`, `shrink_to_fit`, `_erase` or the
 iterator-pair constructor use the `ExtendedIntSets` subset instead.
+
+The opt-in `emihmap1d` / `emihmap1m` variants are outside the shared type lists;
+they have dedicated standalone tests `test_emilib1d` and `test_emilib1m`
+(CRUD, iteration, copy/move, erase/reuse, differential random operations).
 
 ---
 

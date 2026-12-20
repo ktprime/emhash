@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- Tests: add `tests/unit/test_emilib1d.cpp` and `tests/unit/test_emilib1m.cpp` covering CRUD, iteration, copy/move, erase/reuse and differential random operations for the two opt-in emihmap1 variants; register both in CI
+- CI/bench: smoke-build and run `bench/udm_ab/emhash9_bench.cpp` (`--contig hit`) in the benchmark job; document which `bench/udm_ab/` helpers are local vs upstream UDM reference scripts
+- Docs: add an engineering-notes index with statuses, mark the 2026-09-19 benchmark framework report as a historical snapshot, clarify that the absolute performance tables pre-date the 2026-12-19 optimizations, fix stale debug-harness comments, and refresh FAQ tested-compiler wording
+- Chore: move one-off historical scripts `int64_t_int.py` and `patch_mbench.py` into `scripts/archive/`
+- `mbench`: single-run CSV/JSON rows now report `Median` = `Time` instead of 0 (including per-case `--output-dir` files), and `--iter` aggregation groups rows by operation count too so the size-tiered `randomFind` tiers are no longer merged
+- `tests/memory/test_sanitizer.cpp`: the consistency fixture no longer computes `k * 3` in signed `int` (UBSan overflow), so the clang ASan/UBSan smoke run is clean
 - `emhash3::HashSet`: bucket metadata was stored in a never-constructed `std::pair<KeyT, size_type>`, so GCC's lifetime DSE (`-O1` and above) discarded the metadata stores and every string-key lookup/erase missed. Buckets now keep the key in aligned raw storage that is constructed only while the slot is live. `rehash()` was rebuilt as a single placement pass (the old two-pass scheme parked deferred buckets in the metadata of buckets not yet visited), and `insert_unique()` now uses an empty main slot before falling back to the collision area.
 - `emilib3`: including `emihset3.hpp` before `emihmap3.hpp` caused redefinitions of `EMH_DEFAULT_LOAD_FACTOR`, `simd_empty/delete/filled` and `simd_bytes`; shared state/SIMD constants and macro definitions are now guarded independently of include order.
 

@@ -27,7 +27,8 @@ feature matrix and quick start live in the [README](../README.md).
 
 ## Engineering Notes
 
-Dated analysis notes from optimization sessions:
+Dated analysis notes from optimization sessions (status and topic overview in
+[Engineering Notes index](notes/README.md)):
 
 - [2026-07-08 — Map performance optimization](notes/2026-07-08_1030-map-performance-optimization.md)
 - [2026-11-23 — CPU-level hash map optimizations](notes/2026-11-23-cpu-level-hash-map-optimizations.md)

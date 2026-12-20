@@ -87,7 +87,8 @@ static void flush_case_results(int case_index, const char* case_name) {
         fout << "Test,HashMap,Time,Median,StdDev,Operations,Throughput,LoadFactor,MapSize,MemBytes\n";
     for (size_t i = g_case_flushed; i < g_results.size(); ++i) {
         const auto& r = g_results[i];
-        fout << r.test_name << ',' << r.hash_map_name << ',' << r.time_sec << ',' << r.time_median << ','
+        const double median = r.time_median > 0.0 ? r.time_median : r.time_sec;
+        fout << r.test_name << ',' << r.hash_map_name << ',' << r.time_sec << ',' << median << ','
              << r.time_stddev << ',' << r.operations << ',' << r.throughput << ',' << r.load_factor << ','
              << r.map_size << ',' << r.memory_bytes << '\n';
     }
@@ -2137,15 +2138,17 @@ void test_mm_set1_epi8() {
 }
 #endif
 
-// Collapse repeated suite runs (--iter=N): one record per (test, map, size)
-// group. time_sec = best (least-noise estimator for comparisons), plus median
-// and stddev over all reps. group key includes map_size so size-tiered cases
-// (insert 1M/10M/100M) stay separate.
+// Collapse repeated suite runs (--iter=N) and normalize single-run rows: one
+// record per (test, map, size, operations) group. time_sec = best (least-noise
+// estimator for comparisons), plus median and stddev over all reps. Both
+// map_size and operations are part of the key so size-tiered cases (randomFind
+// tiers, insert 1M/10M/100M) stay separate.
 static void aggregate_results() {
     std::map<std::string, std::pair<BenchResult, std::vector<double>>> groups;
     std::vector<std::string> order;
     for (const auto& r : g_results) {
-        std::string key = r.test_name + "|" + r.hash_map_name + "|" + std::to_string(r.map_size);
+        std::string key = r.test_name + "|" + r.hash_map_name + "|" + std::to_string(r.map_size) + "|" +
+                          std::to_string(r.operations);
         auto it = groups.find(key);
         if (it == groups.end()) {
             groups.emplace(key, std::make_pair(r, std::vector<double>{r.time_sec}));
@@ -2336,8 +2339,7 @@ int main(int argc, char* argv[]) {
             printf("\n=== repetition %d/%d ===\n", rep + 1, suite_reps);
         runTest(sflags, eflags);
     }
-    if (suite_reps > 1)
-        aggregate_results();
+    aggregate_results();
 
     // Output results in specified format; in text mode still show the
     // aggregated best/median/stddev table when the suite ran multiple times.

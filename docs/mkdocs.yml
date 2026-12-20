@@ -27,6 +27,7 @@ nav:
   - Test Analysis: test_analysis.md
   - Examples: examples/README.md
   - Engineering Notes:
+      - Index & Status: notes/README.md
       - 2026-07-08 Map Performance Optimization: notes/2026-07-08_1030-map-performance-optimization.md
       - 2026-11-23 CPU-level Optimizations: notes/2026-11-23-cpu-level-hash-map-optimizations.md
       - 2026-11-23 Flat Hash Map Index Optimizations: notes/2026-11-23-flat-hash-map-index-optimizations.md

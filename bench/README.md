@@ -6,7 +6,7 @@
 bench/
 ├── *.cpp           # Official benchmarks (built by CMake WITH_BENCHMARKS=ON)
 ├── framework/      # Reproducible harness + paired A/B comparison tool (see framework/README.md)
-├── udm_ab/         # UDM-style churn/lookup workloads + emhash9 A/B runner
+├── udm_ab/         # UDM-style churn/lookup workloads + emhash9 A/B runner (see udm_ab/README.md)
 └── README.md       # This file
 ```
 
@@ -62,6 +62,14 @@ cmake --build build --target udm_bench
 Use a smaller `--base` / `--ops` for smoke runs. For meaningful ratios, pin the
 process to one quiet core, use a fixed compiler and repeat rounds; do not
 compare CSV rows measured on different machines or days.
+
+### UDM A/B helpers (`bench/udm_ab/`)
+
+`bench/udm_ab/` mixes a local emhash9 A/B harness with reference copies of
+upstream UDM scripts. See [udm_ab/README.md](udm_ab/README.md) for which files
+run standalone here (`emhash9_bench.cpp`, `udm_workloads.hpp`,
+`run_emhash9_bench.sh`) and which ones expect an external UDM checkout with its
+own `scripts/ab/` tree and optional dependencies.
 
 ## mbench (`martin_bench.cpp`)
 

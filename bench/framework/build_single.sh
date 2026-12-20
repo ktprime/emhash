@@ -11,7 +11,7 @@
 #
 # options:
 #   --maps "emhash8 emhash9"   maps to build (default: all nine)
-#   --ops  "insert find_hit"   workloads to build (default: all six)
+#   --ops  "insert find_hit"   workloads to build (default: all eight)
 #   --out DIR                  output directory (default: ./build_single)
 #   --compiler PATH            C++ compiler (default: $CXX, else c++)
 #   --std 17|20|23             language standard (default: 17)
