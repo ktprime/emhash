@@ -181,8 +181,8 @@ because they use `-march=native` and LTO.
 surface; tests that need `merge`, `erase_if`, `shrink_to_fit`, `_erase` or the
 iterator-pair constructor use the `ExtendedIntSets` subset instead.
 
-The opt-in `emihmap1d` / `emihmap1m` variants are outside the shared type lists;
-they have dedicated standalone tests `test_emilib1d` and `test_emilib1m`
+The opt-in `emihmap1m` variant is outside the shared type lists;
+it has a dedicated standalone test `test_emilib1m`
 (CRUD, iteration, copy/move, erase/reuse, differential random operations).
 
 ---

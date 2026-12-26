@@ -415,7 +415,7 @@ TEST_CASE("emilib iterator after erase by key") {
         CHECK(keys[i] == static_cast<int>(i * 2 + 1));
 }
 
-TEST_CASE("emilib1m iterator erase uses placement hints") {
+TEST_CASE("emilib1m iterator erase rebuilds placement metadata") {
     constexpr uint64_t n = 96; // More than one home group: exercises overflow counters.
     EM1M map;
     for (uint64_t i = 0; i < n; ++i)
@@ -437,7 +437,7 @@ TEST_CASE("emilib1m iterator erase uses placement hints") {
         else
             ++it;
     }
-    CHECK(CollidingHash::calls == 0);
+    CHECK(CollidingHash::calls == n / 2);
     CHECK(map.size() == n / 2);
 
     for (uint64_t i = 0; i < n; ++i) {
@@ -465,7 +465,7 @@ TEST_CASE("emilib1m iterator erase uses placement hints") {
     CollidingHash::calls = 0;
     for (auto it = moved.begin(); it != moved.end();)
         it = moved.erase(it);
-    CHECK(CollidingHash::calls == 0);
+    CHECK(CollidingHash::calls == n);
     CHECK(moved.empty());
 
     EM1M assigned;
@@ -474,7 +474,7 @@ TEST_CASE("emilib1m iterator erase uses placement hints") {
     CollidingHash::calls = 0;
     for (auto it = assigned.begin(); it != assigned.end();)
         it = assigned.erase(it);
-    CHECK(CollidingHash::calls == 0);
+    CHECK(CollidingHash::calls == n);
     CHECK(assigned.empty());
 
     // Repeated erase/reinsert reuses holes and rebuilds overflow metadata.
@@ -488,7 +488,7 @@ TEST_CASE("emilib1m iterator erase uses placement hints") {
     CollidingHash::calls = 0;
     for (auto it = map.begin(); it != map.end();)
         it = map.erase(it);
-    CHECK(CollidingHash::calls == 0);
+    CHECK(CollidingHash::calls == n);
     CHECK(map.empty());
 }
 
@@ -545,8 +545,9 @@ TEST_CASE("emilib1m repeated iterator-erase churn preserves lookup metadata") {
     }
 
     CollidingHash::calls = 0;
+    const auto remaining = static_cast<int>(map.size());
     for (auto it = map.begin(); it != map.end();)
         it = map.erase(it);
-    CHECK(CollidingHash::calls == 0);
+    CHECK(CollidingHash::calls == remaining);
     CHECK(map.empty());
 }

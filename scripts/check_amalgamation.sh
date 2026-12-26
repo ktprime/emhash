@@ -52,7 +52,6 @@ echo "all ${#headers[@]} listed headers are present in $OUTPUT"
 # Experimental variants are deliberately left out; the SSE2 shim is inlined into
 # the output instead of getting its own section, which is why it stays unlisted.
 UNLISTED_OK=(
-    "emilib/emihmap1d.hpp"
     "emilib/emihmap1m.hpp"
     "emilib/sse2neon_min.h"
 )

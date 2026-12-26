@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
-- Tests: add `tests/unit/test_emilib1d.cpp` and `tests/unit/test_emilib1m.cpp` covering CRUD, iteration, copy/move, erase/reuse and differential random operations for the two opt-in emihmap1 variants; register both in CI
+- Tests: add `tests/unit/test_emilib1m.cpp` covering CRUD, iteration, copy/move, erase/reuse and differential random operations for the opt-in emihmap1m variant; register it in CI
 - CI/bench: smoke-build and run `bench/udm_ab/emhash9_bench.cpp` (`--contig hit`) in the benchmark job; document which `bench/udm_ab/` helpers are local vs upstream UDM reference scripts
 - Docs: add an engineering-notes index with statuses, mark the 2026-09-19 benchmark framework report as a historical snapshot, clarify that the absolute performance tables pre-date the 2026-12-19 optimizations, fix stale debug-harness comments, and refresh FAQ tested-compiler wording
 - Chore: move one-off historical scripts `int64_t_int.py` and `patch_mbench.py` into `scripts/archive/`
@@ -24,15 +24,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `tests/unit/test_lru.cpp`: CRUD, iteration, copy/move, capacity eviction and TTL expiry for `lru_size.hpp`/`lru_time.hpp`, registered in `.github/test-list.sh` and the nightly coverage report
 - `emhash3::HashSet` joined the shared integer and string set test matrices, including `insert_unique`
 - `tests/unit/test_api_contract.cpp`: per-implementation heterogeneous `find`/`at`/`erase`/`try_get` compile matrix plus runtime emhash6/9 checks; new emhash3 non-trivial-key lifetime, emhash9 iterator-erase and emilib4 lifecycle tests
-- `scripts/check_header_self_containment.sh`: every public header compiles standalone, supported map/set headers compile in forward and reverse include order, and the `EMH_MAP1_APPEND_ONLY` / `EMILIB1_META32` opt-in variants compile and run; wired into the CI registration job
+- `scripts/check_header_self_containment.sh`: every public header compiles standalone, supported map/set headers compile in forward and reverse include order, and the `EMILIB1_META32` opt-in variant compiles and runs; wired into the CI registration job
 - Release artifacts now include `emhash.hpp.sha256`; `scripts/ci_local.sh` runs the same unit+memory list as CI via `.github/test-list.sh`, and `check_ci_registration.py` verifies that each job actually expands the arrays in build/run loops or CMake targets
 
 ### Changed
-- **Breaking:** the `HashMap` namespace in `emihmap1.hpp` was renamed from `emilib` to `emilib1` (matching the header name and the `emilib2`/`emilib3`/`emilib4` siblings; the `EMILIB1_META32` variant in `emihmap1m.hpp` already lives in `emilib1m`); tests, benchmarks, tools and docs were updated. The opt-in `emihmap1d.hpp` append-only variant keeps the `emilib` namespace
+- **Breaking:** the `HashMap` namespace in `emihmap1.hpp` was renamed from `emilib` to `emilib1` (matching the header name and the `emilib2`/`emilib3`/`emilib4` siblings; the `EMILIB1_META32` variant in `emihmap1m.hpp` already lives in `emilib1m`); tests, benchmarks, tools and docs were updated
+- Removed the experimental `emihmap1d.hpp` append-only variant (`EMH_MAP1_APPEND_ONLY`), its standalone test and all active references (historical optimization notes keep the record); unified benchmarks showed it was consistently slower than `emihmap1` on reads, writes and iteration
+- `emihmap1` write-path optimization: `rehash()` scans the old state array group-wise with SIMD masks instead of one scalar check per bucket (fewer instructions and ~10% fewer branches), `_erase()` stores `EDELETE` directly, and the redundant prefetch before `find_empty_slot()`'s placement is removed. Paired A/B on WSL g++-16/clang++-20 (100k): int64 `insert` +6~10%, `erase_all` +8~9%, `churn` +7~9%, string `insert` +6% and `churn` +3% (g++), 1M int64 `insert` +8~11%; find/iterate unchanged (`insert_erase` +1~5% on clang, ~-4% on g++ from the code-layout shift)
+- `emihmap1m`: dropped the per-slot `_erase_hints` array (metadata down from 6B to 2B per bucket) and merged overflow counter/offset writes; iterator erase re-derives the home bucket from the erased key. Paired A/B improved the write workloads (`insert_erase`/`churn`/`insert`) on both g++-16 and clang++-20 with lookups unchanged
 - emhash6/7 `at(key)` now forwards its template parameter to the lookup instead of taking `key_type`; emhash6/7 hashing/equality use a compatible key directly when the hasher/equality accepts it, and emhash9 adds heterogeneous `at`/`equal_range`/pointer-form `try_get` plus direct-hash/equality paths. README and `docs/api.md` now describe the actual per-map matrix
 - `WITH_BENCHMARKS` optimization flags are target-scoped to benchmark executables, so enabling benchmarks no longer forces LTO/`-march=native`/`/arch:AVX2` on examples and tests; examples link `emhash::emhash`
 - emilib3 map/set shared SIMD constants and macro guards no longer depend on include order (`emihset3.hpp` before `emihmap3.hpp` previously failed to compile); emhash `EMH_LIKELY`/`EMH_ASSUME` definitions respect existing emilib definitions in mixed-TU builds
-- `emihmap1d.hpp`/`emihmap1m.hpp` are explicitly marked experimental/unsupported and documented as omitted from the amalgamated header
+- `emihmap1m.hpp` is explicitly marked experimental/unsupported and documented as omitted from the amalgamated header
 
 ## [1.4.1] - 2026-12-12
 

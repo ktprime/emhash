@@ -43,8 +43,8 @@ for rel in "${headers[@]}"; do
 done
 echo "all public headers compile standalone"
 
-# All supported maps/sets together, in both orders. emihmap1d/1m are mutually
-# exclusive variants of emihmap1 and therefore checked separately below.
+# All supported maps/sets together, in both orders. emihmap1m is an opt-in
+# variant of emihmap1 and therefore checked separately below.
 map_headers=(
     emhash/hash_table5.hpp emhash/hash_table6.hpp emhash/hash_table7.hpp
     emhash/hash_table8.hpp emhash/hash_table9.hpp
@@ -77,31 +77,21 @@ for order in forward reverse; do
 done
 echo "mixed include groups compile in forward and reverse order"
 
-# Experimental variants: direct include and opt-in selection through hmap1.
-# The two variants expose the map in different namespaces: the append-only
-# variant (emihmap1d) keeps emilib::HashMap, while the default header and the
-# META32 alias (emilib1m) live in emilib1.
-for variant in emihmap1d emihmap1m; do
-    src="$TMP_DIR/variant_${variant}.cpp"
-    if [ "$variant" = emihmap1d ]; then
-        printf '#define EMH_MAP1_APPEND_ONLY 1\n#include <emilib/emihmap1.hpp>\n' > "$src"
-        ns=emilib
-    else
-        printf '#define EMILIB1_META32 1\n#include <emilib/emihmap1.hpp>\n' > "$src"
-        ns=emilib1
-    fi
-    cat >> "$src" <<EOF
+# Experimental variant: opt-in selection through emihmap1.
+# The META32 alias (emilib1m) exposes the map in emilib1.
+src="$TMP_DIR/variant_emihmap1m.cpp"
+printf '#define EMILIB1_META32 1\n#include <emilib/emihmap1.hpp>\n' > "$src"
+cat >> "$src" <<EOF
 int main() {
-    ${ns}::HashMap<int, int> m;
+    emilib1::HashMap<int, int> m;
     m[1] = 2;
     return m.size() == 1 ? 0 : 1;
 }
 EOF
-    if ! "$CXX" "${CXXFLAGS[@]}" "${INCLUDES[@]}" "$src" -o "$TMP_DIR/variant" >"$TMP_DIR/out.log" 2>&1; then
-        echo "FAIL experimental variant: $variant" >&2
-        cat "$TMP_DIR/out.log" >&2
-        exit 1
-    fi
-    "$TMP_DIR/variant"
-    echo "$variant opt-in smoke test passed"
-done
+if ! "$CXX" "${CXXFLAGS[@]}" "${INCLUDES[@]}" "$src" -o "$TMP_DIR/variant" >"$TMP_DIR/out.log" 2>&1; then
+    echo "FAIL experimental variant: emihmap1m" >&2
+    cat "$TMP_DIR/out.log" >&2
+    exit 1
+fi
+"$TMP_DIR/variant"
+echo "emihmap1m opt-in smoke test passed"

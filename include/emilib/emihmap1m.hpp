@@ -60,8 +60,8 @@
 // never need bookkeeping or undo. Inserts only write on actual overflow placement (cnt++
 // for placements beyond the home group and search-distance extension) or when a lazy pair
 // places into a foreign slot; erases do cnt--, and a counter falling back to 0 collapses
-// the chain to the home group (what emihmap2 never does). erase(iterator) uses the home
-// bucket recorded for an overflowed element, then does an O(1) update. Counters and
+// the chain to the home group (what emihmap2 never does). erase(iterator) re-derives the
+// home bucket from the erased element's key, then does an O(1) update. Counters and
 // distances saturate (255) and stay sticky there, so the search distance can
 // only ever be too large (perf loss), never wrongly reset (correctness is safe). Freed
 // slots always return to EEMPTY: probe termination is decided by the search distance and
@@ -161,8 +161,6 @@ private:
     using PairAllocTraits = std::allocator_traits<PairAlloc>;
     using StateAlloc = typename std::allocator_traits<AllocT>::template rebind_alloc<GroupMeta>;
     using StateAllocTraits = std::allocator_traits<StateAlloc>;
-    using HintAlloc = typename std::allocator_traits<AllocT>::template rebind_alloc<uint32_t>;
-    using HintAllocTraits = std::allocator_traits<HintAlloc>;
     constexpr static uint8_t MXLOAD_FACTOR = 5; // max_load = LOAD_FACTOR / (LOAD_FACTOR + 1)
 
 public:
@@ -233,15 +231,6 @@ public:
         group_of(bucket).states[bucket % simd_bytes] = key_h2;
     }
 
-    // Iterator-erase hint for an overflowed element: home-pair bucket + 1. Home-group
-    // elements need no counter update and keep 0; +1 reserves 0 for that case.
-    static constexpr uint32_t kEraseHintNone = 0;
-
-    EMH_INLINE void set_erase_hint(size_t bucket, size_t main_bucket) noexcept {
-        _erase_hints[bucket_to_slot(bucket)] =
-            home_group(bucket) == home_group(main_bucket) ? kEraseHintNone : static_cast<uint32_t>(main_bucket + 1);
-    }
-
     // Search distance of one slot pair: how many groups a lookup for a key homed at this
     // pair must scan -- 1 means everything lives in the home group, k means the chain
     // reaches k-1 groups beyond it. 0 marks a pair that never had a live key: finds skip
@@ -286,7 +275,6 @@ public:
     EMH_INLINE void release_slot(size_t bucket) noexcept {
         if (need_explicit_dtor())
             _pairs[bucket_to_slot(bucket)].~PairT();
-        _erase_hints[bucket_to_slot(bucket)] = 0;
         // Freed slots go back to EEMPTY: probe termination is decided by the search
         // distance and the tail sentinel, never by a slot state, so no tombstones are
         // needed -- and a tombstone-only map (tested) keeps groups "occupied", which made
@@ -439,23 +427,22 @@ public:
 
     explicit HashMap(size_t n = 4) noexcept { rehash(n); }
 
-    explicit HashMap(const AllocT& alloc) noexcept : _alloc(alloc), _state_alloc(alloc), _hint_alloc(alloc) {
+    explicit HashMap(const AllocT& alloc) noexcept : _alloc(alloc), _state_alloc(alloc) {
         rehash(4);
     }
 
-    HashMap(size_t n, const AllocT& alloc) noexcept : _alloc(alloc), _state_alloc(alloc), _hint_alloc(alloc) {
+    HashMap(size_t n, const AllocT& alloc) noexcept : _alloc(alloc), _state_alloc(alloc) {
         rehash(n);
     }
 
     HashMap(const HashMap& other)
         : _alloc(PairAllocTraits::select_on_container_copy_construction(other._alloc)),
-          _state_alloc(StateAllocTraits::select_on_container_copy_construction(other._state_alloc)),
-          _hint_alloc(HintAllocTraits::select_on_container_copy_construction(other._hint_alloc)) {
+          _state_alloc(StateAllocTraits::select_on_container_copy_construction(other._state_alloc)) {
         rehash(1);
         clone(other);
     }
 
-    HashMap(const HashMap& other, const AllocT& alloc) : _alloc(alloc), _state_alloc(alloc), _hint_alloc(alloc) {
+    HashMap(const HashMap& other, const AllocT& alloc) : _alloc(alloc), _state_alloc(alloc) {
         rehash(1);
         clone(other);
     }
@@ -467,7 +454,7 @@ public:
         }
     }
 
-    HashMap(HashMap&& other, const AllocT& alloc) noexcept : _alloc(alloc), _state_alloc(alloc), _hint_alloc(alloc) {
+    HashMap(HashMap&& other, const AllocT& alloc) noexcept : _alloc(alloc), _state_alloc(alloc) {
         rehash(1);
         if (this != &other) {
             swap(other);
@@ -491,7 +478,6 @@ public:
             if constexpr (PairAllocTraits::propagate_on_container_copy_assignment::value) {
                 _alloc = other._alloc;
                 _state_alloc = other._state_alloc;
-                _hint_alloc = other._hint_alloc;
             }
             clone(other);
         }
@@ -511,7 +497,6 @@ public:
         _num_filled = 0;
         if (_groups != nullptr) {
             StateAllocTraits::deallocate(_state_alloc, _groups, meta_count(_num_buckets));
-            HintAllocTraits::deallocate(_hint_alloc, _erase_hints, 1 + bucket_to_slot(_num_buckets));
             PairAllocTraits::deallocate(_alloc, _pairs, 1 + bucket_to_slot(_num_buckets));
         }
     }
@@ -531,9 +516,7 @@ public:
             // counts are derived from it, so it must still hold the old capacity here.
             if (_groups != nullptr) {
                 StateAllocTraits::deallocate(_state_alloc, _groups, meta_count(_num_buckets));
-                HintAllocTraits::deallocate(_hint_alloc, _erase_hints, 1 + bucket_to_slot(_num_buckets));
                 _groups = nullptr;
-                _erase_hints = nullptr;
                 PairAllocTraits::deallocate(_alloc, _pairs, 1 + bucket_to_slot(_num_buckets));
                 _pairs = nullptr;
             }
@@ -551,7 +534,6 @@ public:
 
         _num_filled = other._num_filled;
         memcpy(_groups, other._groups, meta_size(_num_buckets));
-        memcpy(_erase_hints, other._erase_hints, _num_buckets * sizeof(uint32_t));
     }
 
     void swap(HashMap& other) noexcept {
@@ -559,9 +541,7 @@ public:
         std::swap(_eq, other._eq);
         std::swap(_alloc, other._alloc);
         std::swap(_state_alloc, other._state_alloc);
-        std::swap(_hint_alloc, other._hint_alloc);
         std::swap(_groups, other._groups);
-        std::swap(_erase_hints, other._erase_hints);
         std::swap(_pairs, other._pairs);
         std::swap(_num_buckets, other._num_buckets);
         std::swap(_num_filled, other._num_filled);
@@ -967,7 +947,6 @@ public:
             std::memset(_groups[g].offsets, 0, sizeof(_groups[g].offsets));
             std::memset(_groups[g].cnt, 0, sizeof(_groups[g].cnt));
         }
-        std::memset(_erase_hints, 0, _num_buckets * sizeof(uint32_t));
         // tail sentinel: the SIMD scans stop at the end of the table
         std::memset(_groups[groups].states, State::ESENTINEL, simd_bytes);
         _num_filled = 0;
@@ -1044,12 +1023,10 @@ public:
 
         auto* new_pairs = PairAllocTraits::allocate(_alloc, 1 + bucket_to_slot(num_buckets));
         auto* new_groups = StateAllocTraits::allocate(_state_alloc, meta_count(num_buckets));
-        auto* new_erase_hints = HintAllocTraits::allocate(_hint_alloc, 1 + bucket_to_slot(num_buckets));
 
         auto old_num_filled = _num_filled;
         auto old_groups = _groups;
         auto old_pairs = _pairs;
-        auto old_erase_hints = _erase_hints;
         auto old_buckets = _num_buckets;
 
         _num_filled = 0;
@@ -1057,7 +1034,6 @@ public:
         _mask = num_buckets - 1;
         _groups = new_groups;
         _pairs = new_pairs;
-        _erase_hints = new_erase_hints;
 
         // fill last packet zero (tail sentinel for SIMD scan termination)
         // Only the _groups ESENTINEL marker is needed; key/value of the sentinel
@@ -1104,7 +1080,6 @@ public:
 
         if (old_groups != nullptr) {
             StateAllocTraits::deallocate(_state_alloc, old_groups, meta_count(old_buckets));
-            HintAllocTraits::deallocate(_hint_alloc, old_erase_hints, 1 + bucket_to_slot(old_buckets));
         }
         if (old_pairs != nullptr)
             PairAllocTraits::deallocate(_alloc, old_pairs, 1 + bucket_to_slot(old_buckets));
@@ -1114,14 +1089,8 @@ private:
     // raw-bucket fast erase (private: an int key argument would silently
     // convert to a bucket index and erase the wrong element)
     void _erase(size_t bucket) noexcept {
-        const uint32_t hint = _erase_hints[bucket_to_slot(bucket)];
-        if (hint == kEraseHintNone) {
-            // The element lives in its home group: no overflow counter to update.
-            release_slot(bucket);
-            return;
-        }
-
-        const size_t main_bucket = static_cast<size_t>(hint - 1);
+        size_t main_bucket;
+        hash_key2(main_bucket, _pairs[bucket_to_slot(bucket)].first);
         erase_update(main_bucket, bucket);
     }
 
@@ -1340,8 +1309,9 @@ private:
         if (hole != chole) {
             // Inside the known distance: the search bound already covers this step count.
             if (home_group(hole) != gbucket) {
-                set_erase_hint(hole, main_bucket);
-                inc_cnt(gbucket, pair);
+                auto& cnt_byte = group_of(gbucket).cnt[pair];
+                if (cnt_byte != 255)
+                    cnt_byte += 1;
             }
             set_states(hole, key_h2);
             bnew = true;
@@ -1377,15 +1347,20 @@ private:
             if (maske != 0) {
                 const auto probe = next_bucket + CTZ(maske);
                 prefetch_write(reinterpret_cast<char*>(&_pairs[probe]));
+                auto& meta = group_of(gbucket);
                 if (home_group(probe) != gbucket) {
-                    set_erase_hint(probe, gbucket | (pair << 1));
-                    inc_cnt(gbucket, pair);
+                    auto& byte = meta.cnt[pair];
+                    if (byte != 255)
+                        byte += 1;
                 }
                 if (offset != 0 || (probe & (simd_bytes - 1)) >> 1 != pair) {
                     // Placed beyond the home group (overflowed), or into a foreign slot
                     // of the home group: record eagerly. A placement into the pair's own
                     // slot at step 0 stays lazy -- no metadata write.
-                    set_offset(gbucket, pair, offset + 1);
+                    auto& byte = meta.offsets[pair];
+                    const auto nv = static_cast<uint8_t>(offset + 1 < 255 ? offset + 1 : 255);
+                    if (nv > byte)
+                        byte = nv;
                 }
                 return probe;
             }
@@ -1413,9 +1388,7 @@ private:
     EqT _eq;
     PairAlloc _alloc;
     StateAlloc _state_alloc;
-    HintAlloc _hint_alloc;
     GroupMeta* _groups = nullptr;     // 32B per group: states + per-slot distances + per-class counts
-    uint32_t* _erase_hints = nullptr; // per-slot home-pair bucket+1 for iterator erase
     PairT* _pairs = nullptr;
     size_t _num_buckets = 0;
     size_t _mask = 0; // _num_buckets minus one

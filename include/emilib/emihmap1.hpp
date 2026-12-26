@@ -26,9 +26,7 @@
 
 #pragma once
 
-#if defined(EMH_MAP1_APPEND_ONLY)
-#include "emihmap1d.hpp"
-#elif defined(EMILIB1_META32)
+#if defined(EMILIB1_META32)
 // Opt-in indivi-style 32B metadata (16 slots + per-class overflow counters + 4-bit
 // distances). Lookups are much faster (find_miss +58%, churn_find_miss +54%, string
 // find_hit +13%) but writes pay for the bookkeeping (int64 insert -11%, insert_erase
@@ -148,16 +146,14 @@ public:
     template <typename UType, typename std::enable_if<!std::is_integral<UType>::value, int8_t>::type = 0>
     EMH_INLINE int8_t hash_key2(size_t& main_bucket, const UType& key) const {
         const auto key_hash = emilib_hash_of(_hasher, key);
-        main_bucket = static_cast<size_t>(key_hash & _mask);
-        main_bucket -= main_bucket % simd_bytes;
+        main_bucket = static_cast<size_t>(key_hash & _mask) & ~static_cast<size_t>(simd_bytes - 1);
         return emilib_fp_from_hash(key_hash, static_cast<int>(EFILLED));
     }
 
     template <typename UType, typename std::enable_if<std::is_integral<UType>::value, int8_t>::type = 0>
     EMH_INLINE int8_t hash_key2(size_t& main_bucket, const UType& key) const {
         const auto key_hash = emilib_hash_of(_hasher, key);
-        main_bucket = static_cast<size_t>(key_hash & _mask);
-        main_bucket -= main_bucket % simd_bytes;
+        main_bucket = static_cast<size_t>(key_hash & _mask) & ~static_cast<size_t>(simd_bytes - 1);
         // Integral keys take the fingerprint from the raw key (see emilib_fp_from_key in
         // config.h): with identity-like hashes a top-bit fold of the hash collapses to one
         // fingerprint for dense key ranges, while the Fibonacci multiply keeps 253 distinct
@@ -927,8 +923,15 @@ public:
 
         clear_meta();
 
-        for (size_t src_bucket = old_buckets - 1; _num_filled < old_num_filled; --src_bucket) {
-            if (old_states[src_bucket] >= State::EFILLED && src_bucket % simd_bytes < slot_size) {
+        // Scan the old state array group-wise: one SIMD compare skips an empty group
+        // instead of testing every bucket byte with a scalar branch.
+        const auto old_groups = old_buckets / simd_bytes;
+        for (size_t g = 0; g < old_groups && _num_filled < old_num_filled; ++g) {
+            const auto vec = LOAD_EPI8(reinterpret_cast<decltype(&simd_empty)>(old_states + g * simd_bytes));
+            auto mask = static_cast<uint32_t>(MOVEMASK_EPI8(CMPGT_EPI8(vec, simd_delete))) & group_bmask;
+            while (mask != 0 && _num_filled < old_num_filled) {
+                const auto src_bucket = g * simd_bytes + CTZ(mask);
+                mask &= mask - 1;
                 auto& src_pair = old_pairs[bucket_to_slot(src_bucket)];
 
                 size_t main_bucket;
@@ -958,13 +961,11 @@ private:
             const auto slot = bucket_to_slot(bucket);
             _pairs[slot].~PairT();
         }
-#if 1
-        _states[bucket] = group_has_empty(bucket) ? State::EEMPTY : State::EDELETE;
-#else
+        // EDELETE and EEMPTY are equivalent for every probe/mask check; only the
+        // group's last slot (checked by group_has_empty) distinguishes them, and a
+        // filled bucket being erased is never that EEMPTY marker. So a plain store
+        // keeps group_has_empty's invariant without a branch.
         _states[bucket] = State::EDELETE;
-        if (EMH_UNLIKELY(_num_filled == 0))
-            clear_meta();
-#endif
     }
 
     // Can we fit another element?
@@ -1150,7 +1151,6 @@ private:
             const auto maske = empty_delete(next_bucket) & group_bmask;
             if (maske != 0) {
                 const auto probe = CTZ(maske) + next_bucket;
-                prefetch_write(reinterpret_cast<char*>(&_pairs[probe]));
                 set_group_probe(gbucket, offset); // bugs for unique
                 return probe;
             }
@@ -1192,4 +1192,4 @@ private:
 
 } // namespace emilib1
 
-#endif // EMH_MAP1_APPEND_ONLY
+#endif // EMILIB1_META32
