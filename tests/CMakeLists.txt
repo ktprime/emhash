@@ -17,7 +17,10 @@ project(emhash_tests LANGUAGES CXX)
 #Threads required for test_complex_conditions(multi - threaded concurrent read tests)
 find_package(Threads REQUIRED)
 
-set(CMAKE_CXX_STANDARD 17)
+# Configurable so CI can compile the same suite under C++23 (e.g. the
+# Windows MSVC matrix). Default stays 17.
+set(EMHASH_CXX_STANDARD 17 CACHE STRING "C++ standard for the test suite")
+set(CMAKE_CXX_STANDARD ${EMHASH_CXX_STANDARD})
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 

@@ -13,6 +13,9 @@ concurrency:
   group: fuzz-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   fuzz:
     name: Fuzz / Clang / libFuzzer

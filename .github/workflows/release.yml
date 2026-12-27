@@ -15,6 +15,17 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          # The ancestor check below needs the master branch and history connecting it to the tag.
+          fetch-depth: 0
+
+      - name: Tagged commit is on master
+        run: |
+          git fetch --no-tags origin master
+          if ! git merge-base --is-ancestor HEAD FETCH_HEAD; then
+            echo "::error::${GITHUB_REF_NAME} points at a commit that is not on master."
+            exit 1
+          fi
 
       - name: Get version from tag
         id: version

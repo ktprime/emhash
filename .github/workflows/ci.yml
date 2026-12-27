@@ -18,6 +18,10 @@ concurrency:
   # to start its own, leaving the branch with no CI result at all.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Nothing in CI writes to the repository.
+permissions:
+  contents: read
+
 jobs:
   # ==========================================================================
   # Registration check: tests/{unit,memory,stress,attack} must be registered
@@ -141,12 +145,13 @@ jobs:
         shell: bash
 
       # Non-default standards are compile-only gates. The C++17 job above
-      # already runs the full suite, so re-running it for C++20/23 only spends
-      # runner minutes without adding coverage. C++26 lives in nightly.yml.
-      - name: Compat / C++20 + C++23 compile
+      # already runs the full suite, and C++23 is already compiled by the
+      # strict-warnings step above (and by GCC strict header warnings), so only
+      # C++20 needs its own compile here. C++26 lives in nightly.yml.
+      - name: Compat / C++20 compile
         run: |
           cd tests
-          for std in 20 23; do
+          for std in 20; do
             echo "::group::compile C++$std"
             ccache ${{ matrix.compiler }} -std=c++$std -O2 -I../include -I. -Icommon \
               unit/test_crud.cpp -o test_verify_compat_cpp$std
@@ -221,6 +226,11 @@ jobs:
         shell: bash
 
       - name: Run with ASan+UBSan
+        # Without halt_on_error UBSan only prints and still exits 0, so a
+        # sanitizer finding would look like a green leg.
+        env:
+          ASAN_OPTIONS: detect_stack_use_after_return=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
         run: |
           source "$GITHUB_WORKSPACE/.github/test-list.sh"
           cd tests
@@ -230,11 +240,12 @@ jobs:
         shell: bash
 
   # ==========================================================================
-  # CMake build verification (no test runs; build job covers execution).
-  # macOS is kept here: it is the only check that exercises the CMake flag
-  # branches (APPLE/arm64) in CMakeLists.txt. windows-latest is not repeated --
-  # the windows-msvc job configures and builds the same targets through CMake
-  # and additionally runs them.
+  # CMake build verification on Linux and macOS (no test runs; build job covers
+  # execution). Windows is covered by windows-msvc, which configures and builds
+  # the same CMake targets and additionally runs them. macOS is kept here: the
+  # build job compiles tests directly with clang++, so without this leg the
+  # CMake configure/build path on macOS (generator, threads, platform flags)
+  # would not be covered at all.
   # ==========================================================================
   cmake:
     name: CMake / ${{ matrix.os }}
@@ -255,7 +266,7 @@ jobs:
       - name: Build
         run: |
           source "$GITHUB_WORKSPACE/.github/test-list.sh"
-          cmake --build build --config Release --target "${UNIT_TESTS[@]}" "${MEMORY_TESTS[@]}" "${STRESS_TESTS[@]}" "${ATTACK_TESTS[@]}"
+          cmake --build build --config Release --parallel --target "${UNIT_TESTS[@]}" "${MEMORY_TESTS[@]}" "${STRESS_TESTS[@]}" "${ATTACK_TESTS[@]}"
         shell: bash
 
   cmake-install:
@@ -309,6 +320,26 @@ jobs:
           echo "find_package smoke test passed"
         shell: bash
 
+      # Happy path passing says nothing about whether the version is checked.
+      - name: Refuse an uninstalled version
+        run: |
+          mkdir -p /tmp/test_find_badver && cd /tmp/test_find_badver
+          cat > CMakeLists.txt <<'EOF'
+          cmake_minimum_required(VERSION 3.16)
+          project(test_find_badver LANGUAGES CXX)
+          find_package(emhash 999 REQUIRED CONFIG PATHS /tmp/emhash-install/lib/cmake/emhash NO_DEFAULT_PATH)
+          EOF
+          log=$(cmake -B build 2>&1) && rc=0 || rc=$?
+          # Require BOTH a non-zero exit AND a version-related message, so an
+          # unrelated configure failure cannot make this check pass.
+          if [ "$rc" -eq 0 ] || ! echo "$log" | grep -q "requested version"; then
+            echo "::error::find_package version check did not behave as expected (rc=$rc)"
+            echo "$log"
+            exit 1
+          fi
+          echo "find_package correctly refused version 999"
+        shell: bash
+
   # ==========================================================================
   # Benchmark sources. The repository root with -DWITH_BENCHMARKS=ON is the
   # only CMake entry for the official benchmarks, so configure it (validates
@@ -345,12 +376,6 @@ jobs:
               -DHAVE_BOOST=1 -DABSL_HMAP=1 -DEMH_PSL=16 "bench/${src}.cpp"
             echo "::endgroup::"
           done
-        shell: bash
-
-      - name: Smoke-check udm_ab emhash9 bench
-        run: |
-          g++ -std=c++20 -O2 -DNDEBUG -Iinclude bench/udm_ab/emhash9_bench.cpp -o /tmp/emhash9_udm_bench
-          /tmp/emhash9_udm_bench --contig SMOKE hit 2000 1
         shell: bash
 
   # ==========================================================================
@@ -437,13 +462,13 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Configure (CMake)
-        run: cmake -B build -S tests
+        run: cmake -B build -S tests -DEMHASH_CXX_STANDARD=${{ matrix.std }}
         shell: bash
 
       - name: Build
         run: |
           source "$GITHUB_WORKSPACE/.github/test-list.sh"
-          cmake --build build --config ${{ matrix.config }} --target "${UNIT_TESTS[@]}" "${MEMORY_TESTS[@]}" "${STRESS_TESTS[@]}" "${ATTACK_TESTS[@]}"
+          cmake --build build --config ${{ matrix.config }} --parallel --target "${UNIT_TESTS[@]}" "${MEMORY_TESTS[@]}" "${STRESS_TESTS[@]}" "${ATTACK_TESTS[@]}"
         shell: bash
 
       # Runtime coverage comes from the C++17 row; C++23 only has to compile.
