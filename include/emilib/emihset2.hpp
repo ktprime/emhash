@@ -32,6 +32,7 @@
 #include <iterator>
 #include <utility>
 #include <cassert>
+#include <new>
 #include <stdexcept>
 
 #ifdef _MSC_VER
@@ -241,7 +242,16 @@ public:
 
     explicit HashSet(size_t n) { rehash(n); }
 
-    HashSet(const HashSet& other) { clone(other); }
+    HashSet(const HashSet& other) {
+        try {
+            clone(other);
+        } catch (...) {
+            clear();
+            _num_filled = 0;
+            release_buffers();
+            throw;
+        }
+    }
 
     HashSet(HashSet&& other) noexcept { swap(other); }
 
@@ -259,8 +269,12 @@ public:
     }
 
     HashSet& operator=(const HashSet& other) {
-        if (this != &other)
-            clone(other);
+        if (this != &other) {
+            // Copy-and-swap gives the strong exception guarantee: if copying a
+            // key throws, *this keeps its old contents and nothing leaks.
+            HashSet tmp(other);
+            swap(tmp);
+        }
         return *this;
     }
 
@@ -278,7 +292,7 @@ public:
         }
 
         _num_filled = 0;
-        free(_states);
+        release_buffers();
     }
 
     static constexpr bool is_trivially_copyable() {
@@ -298,6 +312,7 @@ public:
         clear();
 
         if (other._num_buckets != _num_buckets) {
+            release_buffers();
             _num_filled = _num_buckets = 0;
             reserve(other._num_buckets / 2); // rehash creates new sentinel
         }
@@ -305,13 +320,24 @@ public:
         if (is_trivially_copyable()) {
             memcpy(reinterpret_cast<char*>(_keys), reinterpret_cast<const char*>(other._keys),
                    (_num_buckets + 1) * sizeof(_keys[0]));
+            _num_filled = other._num_filled;
         } else {
-            for (auto it = other.cbegin(); it != other.cend(); ++it)
-                new (_keys + it.bucket()) KeyT(*it);
+            try {
+                for (auto it = other.cbegin(); it != other.cend(); ++it) {
+                    const auto bucket = it.bucket();
+                    new (_keys + bucket) KeyT(*it);
+                    _states[bucket] = other._states[bucket];
+                    ++_num_filled;
+                }
+            } catch (...) {
+                clear();
+                _num_filled = 0;
+                throw;
+            }
+            _num_filled = other._num_filled;
             // sentinel already exists (from rehash or unchanged buckets)
         }
 
-        _num_filled = other._num_filled;
         _max_probe_length = other._max_probe_length;
         memcpy(_states, other._states, (_num_buckets + set_simd_bytes) * sizeof(_states[0]));
     }
@@ -597,6 +623,7 @@ public:
     /// Make room for this many elements
     void rehash(uint64_t num_elems) {
         const uint64_t required_buckets = num_elems;
+        // (allocation failure is reported before any member is modified)
         if (EMH_UNLIKELY(required_buckets < _num_filled))
             return;
 
@@ -614,6 +641,8 @@ public:
         status_size += (8 - status_size % 8) % 8;
 
         auto new_states = static_cast<uint8_t*>(malloc(status_size + (num_buckets + 1) * sizeof(KeyT)));
+        if (!new_states)
+            throw std::bad_alloc();
         auto new_keys = reinterpret_cast<KeyT*>(new_states + status_size);
 
         auto old_num_filled = _num_filled;
@@ -673,6 +702,13 @@ public:
     }
 
 private:
+    void release_buffers() noexcept {
+        free(_states);
+        _states = nullptr;
+        _keys = nullptr;
+        _num_buckets = _mask = 0;
+    }
+
     // raw-bucket fast erase (private: an int key argument would silently
     // convert to a bucket index and erase the wrong element)
     void _erase(size_t bucket) {

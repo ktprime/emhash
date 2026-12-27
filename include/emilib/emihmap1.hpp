@@ -336,15 +336,31 @@ public:
     }
 
     HashMap(const HashMap& other)
-        : _alloc(PairAllocTraits::select_on_container_copy_construction(other._alloc)),
+        : _hasher(other._hasher), _eq(other._eq),
+          _alloc(PairAllocTraits::select_on_container_copy_construction(other._alloc)),
           _state_alloc(StateAllocTraits::select_on_container_copy_construction(other._state_alloc)) {
-        rehash(1);
-        clone(other);
+        try {
+            rehash(1);
+            clone(other);
+        } catch (...) {
+            clear_data();
+            _num_filled = 0;
+            release_buffers();
+            throw;
+        }
     }
 
-    HashMap(const HashMap& other, const AllocT& alloc) : _alloc(alloc), _state_alloc(alloc) {
-        rehash(1);
-        clone(other);
+    HashMap(const HashMap& other, const AllocT& alloc)
+        : _hasher(other._hasher), _eq(other._eq), _alloc(alloc), _state_alloc(alloc) {
+        try {
+            rehash(1);
+            clone(other);
+        } catch (...) {
+            clear_data();
+            _num_filled = 0;
+            release_buffers();
+            throw;
+        }
     }
 
     HashMap(HashMap&& other) noexcept {
@@ -375,11 +391,15 @@ public:
 
     HashMap& operator=(const HashMap& other) {
         if (this != &other) {
+            // Copy-and-swap gives the strong exception guarantee: if copying an
+            // element throws, *this keeps its old contents and nothing leaks.
             if constexpr (PairAllocTraits::propagate_on_container_copy_assignment::value) {
-                _alloc = other._alloc;
-                _state_alloc = other._state_alloc;
+                HashMap tmp(other, other.get_allocator());
+                swap(tmp);
+            } else {
+                HashMap tmp(other, get_allocator());
+                swap(tmp);
             }
-            clone(other);
         }
         return *this;
     }
@@ -395,47 +415,49 @@ public:
     ~HashMap() noexcept {
         clear_data();
         _num_filled = 0;
-        if (_states != nullptr)
-            StateAllocTraits::deallocate(_state_alloc, _states, simd_bytes + _num_buckets);
-        if (_pairs != nullptr)
-            PairAllocTraits::deallocate(_alloc, _pairs, 1 + bucket_to_slot(_num_buckets));
+        release_buffers();
     }
 
     [[nodiscard]] allocator_type get_allocator() const noexcept { return allocator_type(_alloc); }
 
-    void clone(const HashMap& other) noexcept {
+    void clone(const HashMap& other) {
         if (other.size() == 0) {
             clear();
             return;
         }
 
-        clear_data();
+        clear();
 
         if (other._num_buckets != _num_buckets) {
             // Release the old buffers BEFORE zeroing _num_buckets: deallocation element
             // counts are derived from it, so it must still hold the old capacity here.
-            if (_states != nullptr) {
-                StateAllocTraits::deallocate(_state_alloc, _states, simd_bytes + _num_buckets);
-                _states = nullptr;
-            }
-            if (_pairs != nullptr) {
-                PairAllocTraits::deallocate(_alloc, _pairs, 1 + bucket_to_slot(_num_buckets));
-                _pairs = nullptr;
-            }
-            _num_filled = _num_buckets = 0;
+            release_buffers();
+            _num_filled = 0;
             rehash(other._num_buckets);
         }
 
         if (is_trivially_copyable()) {
             const auto pairs_size = (1 + bucket_to_slot(_num_buckets)) * sizeof(PairT);
             memcpy(reinterpret_cast<char*>(_pairs), reinterpret_cast<const char*>(other._pairs), pairs_size);
+            _num_filled = other._num_filled;
         } else {
-            for (auto it = other.cbegin(); it.bucket() != _num_buckets; ++it)
-                new (_pairs + bucket_to_slot(it.bucket())) PairT(*it);
+            try {
+                for (auto it = other.cbegin(); it.bucket() != _num_buckets; ++it) {
+                    const auto bucket = it.bucket();
+                    new (_pairs + bucket_to_slot(bucket)) PairT(*it);
+                    _states[bucket] = other._states[bucket];
+                    ++_num_filled;
+                }
+            } catch (...) {
+                clear_data();
+                _num_filled = 0;
+                clear_meta();
+                throw;
+            }
+            _num_filled = other._num_filled;
         }
 
         const auto state_size = (simd_bytes + _num_buckets) * sizeof(State);
-        _num_filled = other._num_filled;
         memcpy(_states, other._states, state_size);
     }
 
@@ -866,6 +888,18 @@ public:
                 _num_filled -= 1;
             }
         }
+    }
+
+    void release_buffers() noexcept {
+        if (_states != nullptr) {
+            StateAllocTraits::deallocate(_state_alloc, _states, simd_bytes + _num_buckets);
+            _states = nullptr;
+        }
+        if (_pairs != nullptr) {
+            PairAllocTraits::deallocate(_alloc, _pairs, 1 + bucket_to_slot(_num_buckets));
+            _pairs = nullptr;
+        }
+        _num_buckets = _mask = 0;
     }
 
     /// Remove all elements, keeping full capacity.

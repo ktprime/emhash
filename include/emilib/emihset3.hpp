@@ -29,6 +29,7 @@
 #include "config.h"
 #include <cstdlib>
 #include <cstring>
+#include <new>
 #include <iterator>
 #include <utility>
 #include <cassert>
@@ -363,7 +364,16 @@ public:
         rehash(n);
     }
 
-    HashSet(const HashSet& other) { clone(other); }
+    HashSet(const HashSet& other) {
+        try {
+            clone(other);
+        } catch (...) {
+            clear_data();
+            _num_filled = 0;
+            release_buffers();
+            throw;
+        }
+    }
 
     HashSet(HashSet&& other) noexcept { swap(other); }
 
@@ -382,8 +392,12 @@ public:
     }
 
     HashSet& operator=(const HashSet& other) {
-        if (this != &other)
-            clone(other);
+        if (this != &other) {
+            // Copy-and-swap gives the strong exception guarantee: if copying a
+            // key throws, *this keeps its old contents and nothing leaks.
+            HashSet tmp(other);
+            swap(tmp);
+        }
         return *this;
     }
 
@@ -398,8 +412,7 @@ public:
     ~HashSet() noexcept {
         clear_data();
         _num_filled = 0;
-        free(_states);
-        free(_pairs);
+        release_buffers();
     }
 
     void clone(const HashSet& other) {
@@ -408,9 +421,10 @@ public:
             return;
         }
 
-        clear_data();
+        clear();
 
         if (other._num_buckets != _num_buckets) {
+            release_buffers();
             _num_filled = _num_buckets = 0;
             rehash(other._num_buckets);
         }
@@ -418,12 +432,24 @@ public:
         if (is_trivially_copyable()) {
             memcpy(reinterpret_cast<char*>(_pairs), reinterpret_cast<const char*>(other._pairs),
                    (_num_buckets + 1) * sizeof(_pairs[0]));
+            _num_filled = other._num_filled;
         } else {
-            for (auto it = other.cbegin(); it.bucket() != _num_buckets; ++it)
-                new (_pairs + it.bucket()) PairT(*it);
+            try {
+                for (auto it = other.cbegin(); it.bucket() != _num_buckets; ++it) {
+                    const auto bucket = it.bucket();
+                    new (_pairs + bucket) PairT(*it);
+                    _states[bucket] = other._states[bucket];
+                    ++_num_filled;
+                }
+            } catch (...) {
+                clear_data();
+                _num_filled = 0;
+                clear_meta();
+                throw;
+            }
+            _num_filled = other._num_filled;
         }
 
-        _num_filled = other._num_filled;
         _max_probe_length = other._max_probe_length;
         _mlf = other._mlf;
         const auto state_size = (simd_bytes + _num_buckets) * sizeof(_states[0]);
@@ -705,6 +731,14 @@ public:
 #endif
     }
 
+    void release_buffers() noexcept {
+        free(_states);
+        free(_pairs);
+        _states = nullptr;
+        _pairs = nullptr;
+        _num_buckets = _mask = 0;
+    }
+
     void clear_meta() noexcept {
         // init empty tombstone
         std::fill_n(_states, _num_buckets, State::EEMPTY);
@@ -760,7 +794,13 @@ public:
         const auto state_size = (simd_bytes + num_buckets) * sizeof(State);
 
         auto* new_state = static_cast<decltype(_states)>(malloc(state_size));
+        if (!new_state)
+            throw std::bad_alloc();
         auto* new_pairs = static_cast<decltype(_pairs)>(malloc(pairs_size));
+        if (!new_pairs) {
+            free(new_state);
+            throw std::bad_alloc();
+        }
 
         auto old_num_filled = _num_filled;
         auto old_states = _states;

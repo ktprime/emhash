@@ -365,14 +365,31 @@ public:
         rehash(n);
     }
 
-    HashMap(const HashMap& other) : _alloc(RawAllocTraits::select_on_container_copy_construction(other._alloc)) {
-        rehash(1);
-        clone(other);
+    HashMap(const HashMap& other)
+        : _hasher(other._hasher), _eq(other._eq),
+          _alloc(RawAllocTraits::select_on_container_copy_construction(other._alloc)) {
+        try {
+            rehash(1);
+            clone(other);
+        } catch (...) {
+            clear_data();
+            _num_filled = 0;
+            release_buffers();
+            throw;
+        }
     }
 
-    HashMap(const HashMap& other, const AllocT& alloc) : _alloc(alloc) {
-        rehash(1);
-        clone(other);
+    HashMap(const HashMap& other, const AllocT& alloc)
+        : _hasher(other._hasher), _eq(other._eq), _alloc(alloc) {
+        try {
+            rehash(1);
+            clone(other);
+        } catch (...) {
+            clear_data();
+            _num_filled = 0;
+            release_buffers();
+            throw;
+        }
     }
 
     HashMap(HashMap&& other) noexcept { swap(other); }
@@ -393,9 +410,15 @@ public:
 
     HashMap& operator=(const HashMap& other) {
         if (this != &other) {
-            if constexpr (RawAllocTraits::propagate_on_container_copy_assignment::value)
-                _alloc = other._alloc;
-            clone(other);
+            // Copy-and-swap gives the strong exception guarantee: if copying an
+            // element throws, *this keeps its old contents and nothing leaks.
+            if constexpr (RawAllocTraits::propagate_on_container_copy_assignment::value) {
+                HashMap tmp(other, other.get_allocator());
+                swap(tmp);
+            } else {
+                HashMap tmp(other, get_allocator());
+                swap(tmp);
+            }
         }
         return *this;
     }
@@ -411,7 +434,7 @@ public:
     ~HashMap() noexcept {
         clear_data();
         _num_filled = 0;
-        release_blocks(_buffer, split_pairs(), _num_buckets);
+        release_buffers();
     }
 
     [[nodiscard]] allocator_type get_allocator() const noexcept { return allocator_type(_alloc); }
@@ -422,18 +445,13 @@ public:
             return;
         }
 
-        clear_data();
+        clear();
 
         if (other._num_buckets != _num_buckets) {
             // Release the old block BEFORE zeroing _num_buckets: the deallocation element
             // count is derived from it, so it must still hold the old capacity here.
-            if (_buffer != nullptr) {
-                release_blocks(_buffer, split_pairs(), _num_buckets);
-                _buffer = nullptr;
-                _states = nullptr;
-                _pairs = nullptr;
-            }
-            _num_filled = _num_buckets = 0;
+            release_buffers();
+            _num_filled = 0;
             rehash(other._num_buckets);
         }
 
@@ -446,15 +464,28 @@ public:
             const auto sz = buffer_size();
             memcpy(_buffer, other._buffer, sz);
 #endif
+            _num_filled = other._num_filled;
         } else {
+            try {
+                // Copy live pairs one by one; publish each state only after its
+                // pair is constructed so rollback never touches uninitialized slots.
+                for (auto it = other.cbegin(); it.bucket() != _num_buckets; ++it) {
+                    const auto bucket = it.bucket();
+                    new (&pair_at(bucket)) PairT(*it);
+                    _states[bucket] = other._states[bucket];
+                    ++_num_filled;
+                }
+            } catch (...) {
+                clear_data();
+                _num_filled = 0;
+                clear_meta();
+                throw;
+            }
+            _num_filled = other._num_filled;
             // Copy states section (including sentinel)
             memcpy(_states, other._states, _num_buckets + simd_bytes);
-            // Copy live pairs one by one
-            for (auto it = other.cbegin(); it.bucket() != _num_buckets; ++it)
-                new (&pair_at(it.bucket())) PairT(*it);
         }
 
-        _num_filled = other._num_filled;
         _max_probe_length = other._max_probe_length;
         _mlf = other._mlf;
     }
@@ -892,6 +923,19 @@ public:
                 _num_filled -= 1;
             }
         }
+    }
+
+    void release_buffers() noexcept {
+        if (_buffer != nullptr) {
+            release_blocks(_buffer, split_pairs(), _num_buckets);
+            _buffer = nullptr;
+        }
+#if defined(EMH_MAP3_SPLIT_ALLOC)
+        _pairs_buffer = nullptr;
+#endif
+        _states = nullptr;
+        _pairs = nullptr;
+        _num_buckets = _mask = 0;
     }
 
     /// Remove all elements, keeping full capacity.
