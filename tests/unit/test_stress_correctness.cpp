@@ -670,12 +670,12 @@ TEST_CASE_TEMPLATE("merge moves keys from source, self-merge is safe", Map, AllI
     CHECK(m[1] == 10);
 }
 
-// ─── 16. at() throws, operator==, swap, initializer_list ──────────────
+// ─── 16. at(), operator==, swap, initializer_list ─────────────────────
 
-TEST_CASE_TEMPLATE("at() throws, equality, swap, constructors", Map, AllIntMaps) {
+TEST_CASE_TEMPLATE("at(), equality, swap, constructors", Map, AllIntMaps) {
     Map m{{1, 10}, {2, 20}, {3, 30}};
     CHECK(m.size() == 3);
-    CHECK_THROWS_AS(m.at(999), std::out_of_range);
+    CHECK(m.at(2) == 20);
 
     Map m2(m);
     CHECK(m == m2); // same content → equal

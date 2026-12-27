@@ -26,7 +26,7 @@ HashMap(std::initializer_list<value_type> il); // Initializer list
 | Method | Description |
 |--------|-------------|
 | `operator[key]` | Insert or access element |
-| `at(key)` | Access element, throws `std::out_of_range` if not found |
+| `at(key)` | Access element; crashes the process if not found (no exceptions) |
 | `find(key)` | Find element, returning `iterator` or `const_iterator`; `end()` when absent |
 | `find_with_hash(key, hash)` | Find using a value previously returned by `map.hash(key)`; skips hashing but still probes and compares keys (emhash5-9) |
 | `try_get(key)` | Find element, returns pointer to value (`nullptr` on failure). Pointer form is available in emhash5-9 and emilib1-4; emhash5-8 also provide the `bool try_get(key, out&)` form |

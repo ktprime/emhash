@@ -242,16 +242,7 @@ public:
 
     explicit HashSet(size_t n) { rehash(n); }
 
-    HashSet(const HashSet& other) {
-        try {
-            clone(other);
-        } catch (...) {
-            clear();
-            _num_filled = 0;
-            release_buffers();
-            throw;
-        }
-    }
+    HashSet(const HashSet& other) { clone(other); }
 
     HashSet(HashSet&& other) noexcept { swap(other); }
 
@@ -270,8 +261,6 @@ public:
 
     HashSet& operator=(const HashSet& other) {
         if (this != &other) {
-            // Copy-and-swap gives the strong exception guarantee: if copying a
-            // key throws, *this keeps its old contents and nothing leaks.
             HashSet tmp(other);
             swap(tmp);
         }
@@ -322,17 +311,11 @@ public:
                    (_num_buckets + 1) * sizeof(_keys[0]));
             _num_filled = other._num_filled;
         } else {
-            try {
-                for (auto it = other.cbegin(); it != other.cend(); ++it) {
-                    const auto bucket = it.bucket();
-                    new (_keys + bucket) KeyT(*it);
-                    _states[bucket] = other._states[bucket];
-                    ++_num_filled;
-                }
-            } catch (...) {
-                clear();
-                _num_filled = 0;
-                throw;
+            for (auto it = other.cbegin(); it != other.cend(); ++it) {
+                const auto bucket = it.bucket();
+                new (_keys + bucket) KeyT(*it);
+                _states[bucket] = other._states[bucket];
+                ++_num_filled;
             }
             _num_filled = other._num_filled;
             // sentinel already exists (from rehash or unchanged buckets)
@@ -642,7 +625,7 @@ public:
 
         auto new_states = static_cast<uint8_t*>(malloc(status_size + (num_buckets + 1) * sizeof(KeyT)));
         if (!new_states)
-            throw std::bad_alloc();
+            EMH_CRASH();
         auto new_keys = reinterpret_cast<KeyT*>(new_states + status_size);
 
         auto old_num_filled = _num_filled;

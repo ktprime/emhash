@@ -553,10 +553,11 @@ public:
         return *this;
     }
 
-    HashMap& operator=(HashMap&& rhs) noexcept(
-        (PairAllocTraits::propagate_on_container_move_assignment::value || PairAllocTraits::is_always_equal::value) &&
-        std::is_nothrow_move_assignable<PairAlloc>::value && std::is_nothrow_move_assignable<HashT>::value &&
-        std::is_nothrow_move_assignable<EqT>::value) {
+    HashMap& operator=(HashMap&& rhs) noexcept((PairAllocTraits::propagate_on_container_move_assignment::value ||
+                                                PairAllocTraits::is_always_equal::value) &&
+                                               std::is_nothrow_move_assignable<PairAlloc>::value &&
+                                               std::is_nothrow_move_assignable<HashT>::value &&
+                                               std::is_nothrow_move_assignable<EqT>::value) {
         if (this == &rhs)
             return *this;
         if constexpr (PairAllocTraits::propagate_on_container_move_assignment::value) {
@@ -899,14 +900,14 @@ public:
     template <typename Key = KeyT> inline ValueT& at(const Key& key) {
         const auto bucket = find_filled_bucket(key);
         if (bucket == _mask + 1)
-            throw std::out_of_range("emhash6::at(): key not found");
+            EMH_CRASH();
         return EMH_VAL(_pairs, bucket);
     }
 
     template <typename Key = KeyT> inline const ValueT& at(const Key& key) const {
         const auto bucket = find_filled_bucket(key);
         if (bucket == _mask + 1)
-            throw std::out_of_range("emhash6::at(): key not found");
+            EMH_CRASH();
         return EMH_VAL(_pairs, bucket);
     }
 
@@ -1918,31 +1919,17 @@ private:
     }
 
     // Copy rhs into *this, which must be in the init_empty() state.
-    // If an element copy throws, destroy only the elements actually
-    // constructed and release the buffer before rethrowing.
     void copy_from(const HashMap& rhs) {
-        try {
-            _hasher = rhs._hasher;
-            if (rhs.load_factor() > EMH_MIN_LOAD_FACTOR) {
-                auto* base = alloc_bucket(rhs._mask + 1);
-                _bitmask = reinterpret_cast<uint8_t*>(base);
-                _pairs = reinterpret_cast<PairT*>(reinterpret_cast<uint8_t*>(base) +
-                                                 bitmask_aligned_size(rhs._mask + 1));
-                clone(rhs);
-            } else {
-                init(rhs._num_filled + 2, rhs.max_load_factor());
-                for (auto it = rhs.begin(); it != rhs.end(); ++it)
-                    static_cast<void>(do_insert_unique(it->first, it->second));
-            }
-        } catch (...) {
-            if (need_explicit_dtor())
-                clearkv();
-            _num_filled = 0;
-            dealloc_bucket(reinterpret_cast<PairT*>(_bitmask), _mask + 1);
-            _bitmask = nullptr;
-            _pairs = nullptr;
-            _mask = 0;
-            throw;
+        _hasher = rhs._hasher;
+        if (rhs.load_factor() > EMH_MIN_LOAD_FACTOR) {
+            auto* base = alloc_bucket(rhs._mask + 1);
+            _bitmask = reinterpret_cast<uint8_t*>(base);
+            _pairs = reinterpret_cast<PairT*>(reinterpret_cast<uint8_t*>(base) + bitmask_aligned_size(rhs._mask + 1));
+            clone(rhs);
+        } else {
+            init(rhs._num_filled + 2, rhs.max_load_factor());
+            for (auto it = rhs.begin(); it != rhs.end(); ++it)
+                static_cast<void>(do_insert_unique(it->first, it->second));
         }
     }
 

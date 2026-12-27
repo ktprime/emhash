@@ -292,8 +292,7 @@ public:
         copy_from(other);
     }
 
-    HashSet(const HashSet& other, const AllocT& alloc)
-        : _hasher(other._hasher), _eq(other._eq), _alloc(alloc) {
+    HashSet(const HashSet& other, const AllocT& alloc) : _hasher(other._hasher), _eq(other._eq), _alloc(alloc) {
         init_empty();
         copy_from(other);
     }
@@ -351,9 +350,9 @@ public:
         steal_storage_from(other);
     }
 
-    HashSet(HashSet&& other, const AllocT& alloc)
-        noexcept(PairAllocTraits::is_always_equal::value && std::is_nothrow_move_constructible<HashT>::value &&
-                 std::is_nothrow_move_constructible<EqT>::value)
+    HashSet(HashSet&& other, const AllocT& alloc) noexcept(PairAllocTraits::is_always_equal::value &&
+                                                           std::is_nothrow_move_constructible<HashT>::value &&
+                                                           std::is_nothrow_move_constructible<EqT>::value)
         : _hasher(std::move(other._hasher)), _eq(std::move(other._eq)), _alloc(alloc) {
         if (_alloc == other._alloc) {
             _mlf = other._mlf;
@@ -392,10 +391,11 @@ public:
         return *this;
     }
 
-    HashSet& operator=(HashSet&& other) noexcept(
-        (PairAllocTraits::propagate_on_container_move_assignment::value || PairAllocTraits::is_always_equal::value) &&
-        std::is_nothrow_move_assignable<PairAlloc>::value && std::is_nothrow_move_assignable<HashT>::value &&
-        std::is_nothrow_move_assignable<EqT>::value) {
+    HashSet& operator=(HashSet&& other) noexcept((PairAllocTraits::propagate_on_container_move_assignment::value ||
+                                                  PairAllocTraits::is_always_equal::value) &&
+                                                 std::is_nothrow_move_assignable<PairAlloc>::value &&
+                                                 std::is_nothrow_move_assignable<HashT>::value &&
+                                                 std::is_nothrow_move_assignable<EqT>::value) {
         if (this != &other) {
             if constexpr (PairAllocTraits::propagate_on_container_move_assignment::value) {
                 release_all();
@@ -895,7 +895,7 @@ public:
             buckets *= 2;
         }
         if (buckets >= max_size() || buckets < _num_colls)
-            throw std::length_error("emhash3::HashSet: too many elements");
+            EMH_CRASH();
 
         const auto num_buckets = static_cast<size_type>(buckets);
         auto new_pairs = alloc_bucket(static_cast<size_type>(2ull + num_buckets * 2));
@@ -1295,46 +1295,22 @@ private:
     }
 
     // Move other's keys into storage allocated with this set's allocator.
-    // Requires *this to be empty with no storage; on success other is released,
-    // on failure *this is left empty and the exception is rethrown.
+    // Requires *this to be empty with no storage; on success other is released.
     void move_elements_from(HashSet& other) {
-        try {
-            const auto count = static_cast<size_type>(other._num_colls + other._num_mains);
-            if (count != 0) {
-                reserve(count);
-                for (auto it = other.begin(); it != other.end(); ++it)
-                    (void)insert_unique(std::move(*it));
-            }
-        } catch (...) {
-            if (!std::is_trivially_destructible<KeyT>::value)
-                clearkv();
-            dealloc_bucket(_pairs, _total_buckets > 0 ? 2 + _total_buckets : 0);
-            _pairs = nullptr;
-            _main_mask = _coll_mask = 0;
-            _colls_buckets = _mains_buckets = _total_buckets = 0;
-            _num_colls = _num_mains = 0;
-            throw;
+        const auto count = static_cast<size_type>(other._num_colls + other._num_mains);
+        if (count != 0) {
+            reserve(count);
+            for (auto it = other.begin(); it != other.end(); ++it)
+                (void)insert_unique(std::move(*it));
         }
         other.release_all();
     }
 
     // Copy other into *this, which must be in the init_empty() state.
-    // If a key copy throws, destroy only the keys actually constructed and
-    // release the buffer before rethrowing.
     void copy_from(const HashSet& other) {
-        try {
-            _pairs = alloc_bucket(2 + other._total_buckets);
-            _total_buckets = other._total_buckets;
-            clone(other);
-        } catch (...) {
-            if (!std::is_trivially_destructible<KeyT>::value)
-                clearkv();
-            _num_colls = _num_mains = 0;
-            dealloc_bucket(_pairs, _total_buckets > 0 ? 2 + _total_buckets : 0);
-            _pairs = nullptr;
-            _total_buckets = _mains_buckets = _colls_buckets = 0;
-            throw;
-        }
+        _pairs = alloc_bucket(2 + other._total_buckets);
+        _total_buckets = other._total_buckets;
+        clone(other);
     }
 
     // the first cache line packed

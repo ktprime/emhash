@@ -113,6 +113,17 @@
 #define EMH_UNREACHABLE() ((void)0)
 #endif
 
+// Fatal error path: no exception and no abort(); crash the process directly.
+#ifndef EMH_CRASH
+#if defined(__GNUC__) || defined(__clang__)
+#define EMH_CRASH() __builtin_trap()
+#elif defined(_MSC_VER)
+#define EMH_CRASH() __debugbreak()
+#else
+#define EMH_CRASH() (*(volatile int*)nullptr = 0)
+#endif
+#endif
+
 // MSan false-positive workaround for uninstrumented std::string.
 // When the C++ standard library is not MSan-instrumented (the common case),
 // std::string internals (SSO size field, data pointer) appear uninitialized

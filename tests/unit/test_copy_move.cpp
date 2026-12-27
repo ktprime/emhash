@@ -8,7 +8,6 @@
 #include "common/maps.hpp"
 #include "common/utilities.hpp"
 
-#include <stdexcept>
 #include <new>
 #include <type_traits>
 
@@ -130,341 +129,6 @@ TEST_CASE_TEMPLATE("chained copy assign", Map, AllIntMaps) {
     CHECK(c[make_kv<K>(5)] == make_kv<V>(5));
 }
 
-// ---------------------------------------------------------------------------
-// Exception safety: throwing element copy during copy construction/assignment
-// (issue #107)
-// ---------------------------------------------------------------------------
-namespace {
-struct ThrowingValue {
-    static constexpr unsigned kMagic = 0x5A17C0DEu;
-    static int live;
-    static int copy_budget; // successful copies left before throwing, <0 = unlimited
-
-    int value;
-    unsigned magic;
-
-    ThrowingValue(int v = 0) : value(v), magic(kMagic) { ++live; }
-    ThrowingValue(const ThrowingValue& o) : value(o.value), magic(kMagic) {
-        if (copy_budget >= 0) {
-            if (copy_budget == 0)
-                throw std::runtime_error("copy failed");
-            --copy_budget;
-        }
-        ++live;
-    }
-    ThrowingValue(ThrowingValue&& o) noexcept : value(o.value), magic(kMagic) { ++live; }
-    ThrowingValue& operator=(const ThrowingValue&) = default;
-    ThrowingValue& operator=(ThrowingValue&&) = default;
-    ~ThrowingValue() {
-        CHECK(magic == kMagic); // never destroy an uninitialized slot
-        --live;
-    }
-};
-int ThrowingValue::live = 0;
-int ThrowingValue::copy_budget = -1;
-
-using ThrowingMap = emhash8::HashMap<int, ThrowingValue>;
-} // namespace
-
-TEST_CASE("emhash8 copy assignment is exception-safe") {
-    {
-        ThrowingMap src(16);
-        for (int i = 0; i < 8; ++i)
-            src.try_emplace(i, i);
-
-        ThrowingMap dst(16);
-        for (int i = 0; i < 4; ++i)
-            dst.try_emplace(100 + i, i);
-
-        ThrowingValue::copy_budget = 3;
-        CHECK_THROWS_AS(dst = src, std::runtime_error);
-        ThrowingValue::copy_budget = -1;
-
-        // Strong guarantee: old contents remain intact and usable.
-        CHECK(dst.size() == 4);
-        CHECK_FALSE(dst.contains(0));
-        for (int i = 0; i < 4; ++i)
-            CHECK(dst.at(100 + i).value == i);
-        dst.try_emplace(200, 200);
-        CHECK(dst.size() == 5);
-    }
-    CHECK(ThrowingValue::live == 0);
-}
-
-TEST_CASE("emhash8 copy constructors do not leak when copy throws") {
-    {
-        ThrowingMap src(16);
-        for (int i = 0; i < 8; ++i)
-            src.try_emplace(i, i);
-
-        ThrowingValue::copy_budget = 3;
-        CHECK_THROWS_AS(ThrowingMap{src}, std::runtime_error);
-        ThrowingValue::copy_budget = 3;
-        CHECK_THROWS_AS((ThrowingMap{src, ThrowingMap::allocator_type{}}), std::runtime_error);
-        ThrowingValue::copy_budget = -1;
-
-        // Low load factor path (inserts into a freshly sized table).
-        ThrowingMap sparse(64);
-        for (int i = 0; i < 8; ++i)
-            sparse.try_emplace(i, i);
-        ThrowingValue::copy_budget = 0;
-        CHECK_THROWS_AS(ThrowingMap{sparse}, std::runtime_error);
-        ThrowingValue::copy_budget = 0;
-        CHECK_THROWS_AS((ThrowingMap{sparse, ThrowingMap::allocator_type{}}), std::runtime_error);
-        ThrowingValue::copy_budget = -1;
-    }
-    CHECK(ThrowingValue::live == 0);
-}
-
-TEST_CASE("emhash8 copy assignment low load factor is exception-safe") {
-    {
-        ThrowingMap sparse(64);
-        for (int i = 0; i < 8; ++i)
-            sparse.try_emplace(i, i);
-
-        ThrowingMap dst(16);
-        for (int i = 0; i < 4; ++i)
-            dst.try_emplace(100 + i, i);
-
-        ThrowingValue::copy_budget = 0;
-        CHECK_THROWS_AS(dst = sparse, std::runtime_error);
-        ThrowingValue::copy_budget = -1;
-
-        CHECK(dst.size() == 4);
-        for (int i = 0; i < 4; ++i)
-            CHECK(dst.at(100 + i).value == i);
-    }
-    CHECK(ThrowingValue::live == 0);
-}
-
-// ---------------------------------------------------------------------------
-// Same exception-safety contract for the other emhash containers
-// ---------------------------------------------------------------------------
-namespace {
-template <class Map>
-void check_map_exception_safety() {
-    {
-        Map src(16);
-        for (int i = 0; i < 8; ++i)
-            src.try_emplace(i, i);
-
-        Map dst(16);
-        for (int i = 0; i < 4; ++i)
-            dst.try_emplace(100 + i, i);
-
-        ThrowingValue::copy_budget = 3;
-        CHECK_THROWS_AS((dst = src), std::runtime_error);
-        ThrowingValue::copy_budget = -1;
-        CHECK(dst.size() == 4);
-        CHECK(dst.find(0) == dst.end());
-        for (int i = 0; i < 4; ++i) {
-            auto it = dst.find(100 + i);
-            REQUIRE(it != dst.end());
-            CHECK(it->second.value == i);
-        }
-        dst.try_emplace(200, 200);
-        CHECK(dst.size() == 5);
-
-        ThrowingValue::copy_budget = 3;
-        CHECK_THROWS_AS((Map{src}), std::runtime_error);
-        ThrowingValue::copy_budget = 3;
-        CHECK_THROWS_AS((Map{src, typename Map::allocator_type{}}), std::runtime_error);
-        ThrowingValue::copy_budget = -1;
-
-        // Low load factor path (rehash + insert).
-        Map sparse(64);
-        for (int i = 0; i < 8; ++i)
-            sparse.try_emplace(i, i);
-        ThrowingValue::copy_budget = 0;
-        CHECK_THROWS_AS((Map{sparse}), std::runtime_error);
-        ThrowingValue::copy_budget = 0;
-        CHECK_THROWS_AS((Map{sparse, typename Map::allocator_type{}}), std::runtime_error);
-        ThrowingValue::copy_budget = 0;
-        CHECK_THROWS_AS((dst = sparse), std::runtime_error);
-        ThrowingValue::copy_budget = -1;
-        CHECK(dst.size() == 5);
-        CHECK(dst.find(200) != dst.end());
-    }
-    CHECK(ThrowingValue::live == 0);
-}
-
-struct ThrowingKey {
-    static constexpr unsigned kMagic = 0x1234ABCDu;
-    static int live;
-    static int copy_budget;
-
-    int value;
-    unsigned magic;
-
-    ThrowingKey(int v = 0) : value(v), magic(kMagic) { ++live; }
-    ThrowingKey(const ThrowingKey& o) : value(o.value), magic(kMagic) {
-        if (copy_budget >= 0) {
-            if (copy_budget == 0)
-                throw std::runtime_error("key copy failed");
-            --copy_budget;
-        }
-        ++live;
-    }
-    ThrowingKey(ThrowingKey&& o) noexcept : value(o.value), magic(kMagic) { ++live; }
-    ThrowingKey& operator=(const ThrowingKey&) = default;
-    ThrowingKey& operator=(ThrowingKey&&) = default;
-    ~ThrowingKey() {
-        CHECK(magic == kMagic);
-        --live;
-    }
-    bool operator==(const ThrowingKey& o) const { return value == o.value; }
-};
-int ThrowingKey::live = 0;
-int ThrowingKey::copy_budget = -1;
-
-struct ThrowingKeyHash {
-    size_t operator()(const ThrowingKey& k) const noexcept { return static_cast<size_t>(k.value) * 2654435761u; }
-};
-
-template <class Set>
-void check_set_exception_safety() {
-    {
-        Set src(16);
-        for (int i = 0; i < 8; ++i)
-            src.insert(ThrowingKey(i));
-
-        Set dst(16);
-        for (int i = 0; i < 4; ++i)
-            dst.insert(ThrowingKey(100 + i));
-
-        ThrowingKey::copy_budget = 3;
-        CHECK_THROWS_AS((dst = src), std::runtime_error);
-        ThrowingKey::copy_budget = -1;
-        CHECK(dst.size() == 4);
-        CHECK(dst.find(ThrowingKey(0)) == dst.end());
-        for (int i = 0; i < 4; ++i)
-            CHECK(dst.find(ThrowingKey(100 + i)) != dst.end());
-        dst.insert(ThrowingKey(200));
-        CHECK(dst.size() == 5);
-
-        ThrowingKey::copy_budget = 3;
-        CHECK_THROWS_AS((Set{src}), std::runtime_error);
-        ThrowingKey::copy_budget = 3;
-        CHECK_THROWS_AS((Set{src, typename Set::allocator_type{}}), std::runtime_error);
-        ThrowingKey::copy_budget = -1;
-    }
-    CHECK(ThrowingKey::live == 0);
-}
-
-template <class Lru>
-void check_lru_exception_safety() {
-    {
-        Lru src(16);
-        for (int i = 0; i < 8; ++i)
-            src[i] = ThrowingValue(i);
-
-        Lru dst(16);
-        for (int i = 0; i < 4; ++i)
-            dst[100 + i] = ThrowingValue(i);
-
-        ThrowingValue::copy_budget = 3;
-        CHECK_THROWS_AS((dst = src), std::runtime_error);
-        ThrowingValue::copy_budget = -1;
-        CHECK(dst.size() == 4);
-        for (int i = 0; i < 4; ++i)
-            CHECK(dst[100 + i].value == i);
-        dst[200] = ThrowingValue(200);
-        CHECK(dst.size() == 5);
-
-        ThrowingValue::copy_budget = 3;
-        CHECK_THROWS_AS((Lru{src}), std::runtime_error);
-        ThrowingValue::copy_budget = -1;
-    }
-    CHECK(ThrowingValue::live == 0);
-}
-} // namespace
-
-TEST_CASE("emhash5/6/7/8 maps copy is exception-safe") {
-    check_map_exception_safety<emhash5::HashMap<int, ThrowingValue>>();
-    check_map_exception_safety<emhash6::HashMap<int, ThrowingValue>>();
-    check_map_exception_safety<emhash7::HashMap<int, ThrowingValue>>();
-    check_map_exception_safety<emhash8::HashMap<int, ThrowingValue>>();
-}
-
-TEST_CASE("emhash2/3/4/8 sets copy is exception-safe") {
-    check_set_exception_safety<emhash2::HashSet<ThrowingKey, ThrowingKeyHash>>();
-    check_set_exception_safety<emhash3::HashSet<ThrowingKey, ThrowingKeyHash>>();
-    check_set_exception_safety<emhash4::HashSet<ThrowingKey, ThrowingKeyHash>>();
-    check_set_exception_safety<emhash8::HashSet<ThrowingKey, ThrowingKeyHash>>();
-}
-
-TEST_CASE("emilib1/2/3 maps copy is exception-safe") {
-    check_map_exception_safety<emilib1::HashMap<int, ThrowingValue>>();
-    check_map_exception_safety<emilib1m::HashMap<int, ThrowingValue>>();
-    check_map_exception_safety<emilib2::HashMap<int, ThrowingValue>>();
-    check_map_exception_safety<emilib3::HashMap<int, ThrowingValue>>();
-}
-
-namespace {
-template <class Set>
-void check_emilib_set_exception_safety() {
-    {
-        Set src(16);
-        for (int i = 0; i < 8; ++i)
-            src.insert(ThrowingKey(i));
-
-        Set dst(16);
-        for (int i = 0; i < 4; ++i)
-            dst.insert(ThrowingKey(100 + i));
-
-        ThrowingKey::copy_budget = 3;
-        CHECK_THROWS_AS((dst = src), std::runtime_error);
-        ThrowingKey::copy_budget = -1;
-        CHECK(dst.size() == 4);
-        CHECK(dst.find(ThrowingKey(0)) == dst.end());
-        for (int i = 0; i < 4; ++i)
-            CHECK(dst.find(ThrowingKey(100 + i)) != dst.end());
-        dst.insert(ThrowingKey(200));
-        CHECK(dst.size() == 5);
-
-        ThrowingKey::copy_budget = 3;
-        CHECK_THROWS_AS((Set{src}), std::runtime_error);
-        ThrowingKey::copy_budget = -1;
-    }
-    CHECK(ThrowingKey::live == 0);
-}
-} // namespace
-
-TEST_CASE("emilib2/3 sets copy is exception-safe") {
-    check_emilib_set_exception_safety<emilib2::HashSet<ThrowingKey, ThrowingKeyHash>>();
-    check_emilib_set_exception_safety<emilib3::HashSet<ThrowingKey, ThrowingKeyHash>>();
-}
-
-TEST_CASE("lru caches copy is exception-safe") {
-    check_lru_exception_safety<emlru_size::lru_cache<int, ThrowingValue>>();
-    check_lru_exception_safety<emlru_time::lru_cache<int, ThrowingValue>>();
-}
-
-TEST_CASE("emhash9 copy is exception-safe") {
-    using Map9 = emhash9::HashMap<int, ThrowingValue>;
-    {
-        Map9 src;
-        for (int i = 0; i < 8; ++i)
-            src.try_emplace(i, i);
-
-        ThrowingValue::copy_budget = 3;
-        CHECK_THROWS_AS((Map9{src}), std::runtime_error);
-        ThrowingValue::copy_budget = -1;
-
-        Map9 dst;
-        for (int i = 0; i < 4; ++i)
-            dst.try_emplace(100 + i, i);
-        ThrowingValue::copy_budget = 3;
-        CHECK_THROWS_AS((dst = src), std::runtime_error);
-        ThrowingValue::copy_budget = -1;
-        // emhash9 clears the target before cloning; it stays valid (empty).
-        CHECK(dst.size() == 0);
-        dst.try_emplace(7, 7);
-        CHECK(dst.size() == 1);
-    }
-    CHECK(ThrowingValue::live == 0);
-}
-
 namespace {
 struct AllocStats {
     int allocs[2] = {0, 0};
@@ -525,8 +189,7 @@ TEST_CASE("emhash9 move assignment respects non-propagating allocator") {
 }
 
 namespace {
-template <class Map>
-void check_map_move_assignment_allocator() {
+template <class Map> void check_map_move_assignment_allocator() {
     using Alloc = typename Map::allocator_type;
     AllocStats stats;
     {
@@ -560,8 +223,7 @@ void check_map_move_assignment_allocator() {
     CHECK(stats.allocs[1] == stats.deallocs[1]);
 }
 
-template <class Map>
-void check_map_alloc_extended_move() {
+template <class Map> void check_map_alloc_extended_move() {
     using Alloc = typename Map::allocator_type;
     AllocStats stats;
     {
@@ -591,8 +253,7 @@ void check_map_alloc_extended_move() {
     CHECK(stats.allocs[1] == stats.deallocs[1]);
 }
 
-template <class Set>
-void check_set_move_assignment_allocator() {
+template <class Set> void check_set_move_assignment_allocator() {
     using Alloc = typename Set::allocator_type;
     AllocStats stats;
     {
@@ -622,8 +283,7 @@ void check_set_move_assignment_allocator() {
     CHECK(stats.allocs[1] == stats.deallocs[1]);
 }
 
-template <class Set>
-void check_set_alloc_extended_move() {
+template <class Set> void check_set_alloc_extended_move() {
     using Alloc = typename Set::allocator_type;
     AllocStats stats;
     {
@@ -743,28 +403,4 @@ TEST_CASE("key_equal is preserved by copy construction and copy assignment") {
     check_eq_copy_map<emhash7::HashMap<int, int, std::hash<int>, Eq>>();
     check_eq_copy_map<emhash8::HashMap<int, int, std::hash<int>, Eq>>();
     check_eq_copy_map<emhash9::HashMap<int, int, std::hash<int>, Eq>>();
-}
-
-TEST_CASE("emhash9 reuse clone exception clears stale index") {
-    using Map9 = emhash9::HashMap<int, ThrowingValue>;
-    {
-        Map9 src;
-        for (int i = 0; i < 8; ++i)
-            src.try_emplace(i, i);
-        Map9 dst;
-        dst = src; // establishes matching shape so the next clone reuses storage
-
-        ThrowingValue::copy_budget = 3;
-        CHECK_THROWS_AS((dst = src), std::runtime_error);
-        ThrowingValue::copy_budget = -1;
-
-        CHECK(dst.empty());
-        CHECK(dst.find(0) == dst.end());
-        dst.try_emplace(42, 42);
-        auto it = dst.find(42);
-        REQUIRE(it != dst.end());
-        CHECK(it->second.value == 42);
-        CHECK(dst.size() == 1);
-    }
-    CHECK(ThrowingValue::live == 0);
 }

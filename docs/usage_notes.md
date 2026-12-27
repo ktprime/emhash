@@ -120,71 +120,27 @@ struct PointHash {
 emhash7::HashMap<Point, int, PointHash> point_map;
 ```
 
-## 7. Exception Safety
+## 7. Exceptions and Fatal Errors
 
-emhash operations themselves do not throw exceptions. The exception safety level depends on the operation and the underlying key/value types. Below is the guarantee per operation category:
+The containers do not use exceptions: the headers contain no `try`/`catch`/`throw` and can be compiled with `-fno-exceptions`.
 
-### Insert / Emplace (Basic Guarantee)
-
-If the key or value type's constructor, copy, or move operation throws during insertion, the table remains in a valid, consistent state. The element will simply not be inserted. No memory is leaked and all internal invariants are preserved.
-
-```cpp
-// If ValueT's constructor throws, the map is still valid
-// but the element was not inserted
-try {
-    map.emplace(key, value_that_may_throw);
-} catch (...) {
-    // map is still valid, element was not added
-    assert(map.size() == original_size);
-}
-```
-
-### operator[] / insert_or_assign (Basic Guarantee)
-
-Same as insert — if construction of the default value or assignment throws, the table state remains valid.
-
-### Emplace (Basic Guarantee)
-
-If the forwarded constructor arguments throw during in-place construction, the table is unchanged.
-
-### Erase / clear (Noexcept / Strong Guarantee)
-
-Erase and clear operations do not allocate memory and never throw (assuming key/value destructors do not throw, which is the C++ convention).
-
-```cpp
-// Erase is noexcept in practice
-map.erase(key);  // never throws
-map.clear();     // never throws
-```
-
-### reserve / rehash (Strong Guarantee or Basic Guarantee)
-
-If the allocator's allocation or the element move/copy constructor throws during rehash:
-
-- **If `std::is_nothrow_move_constructible_v<value_type>` is true** (e.g., keys and values are primitive types or smart pointers): rehashing is safe and provides a **strong guarantee** — the table is rolled back to its original state on failure.
-- **Otherwise**: a **basic guarantee** is provided — the table remains valid but some elements may have been moved.
-
-```cpp
-// Prefer nothrow-movable types for best rehash safety
-static_assert(std::is_nothrow_move_constructible_v<std::pair<KeyT, ValueT>>,
-              "rehash may be slower and less safe");
-```
-
-### Iterator Operations (Noexcept)
-
-All iterator operations (`++`, `--`, `*`, `->`, comparisons) are noexcept.
+- `at(key)` on a missing key crashes the process directly (`EMH_CRASH`) instead of throwing `std::out_of_range`. Use `find()` or `try_get()` when a key may be absent.
+- Allocation failures in malloc-based containers crash directly. Allocators supplied by the user (including `std::allocator`) may still throw, since the container does not intercept allocator calls.
+- Copy construction and assignment assume element copy/move operations do not throw. If a user type throws during a copy, the container does not roll back or clean up partially constructed elements.
+- `erase`, `clear`, lookups and iterator operations never throw (assuming key/value destructors do not throw).
 
 ### Summary
 
-| Operation | Guarantee | Notes |
-|-----------|-----------|-------|
-| `insert` / `emplace` / `operator[]` | Basic | Unsuccessful insert leaves table unchanged |
-| `insert_unique` / `emplace_unique` | Basic | Same as insert |
-| `erase` / `clear` | Noexcept | Destructors assumed not to throw |
-| `find` / `contains` / `count` | Noexcept | Read-only, no allocation |
-| `reserve` / `rehash` | Strong* | *If value_type is nothrow-move-constructible; otherwise Basic |
-| `swap` | Noexcept | Swaps internal pointers |
-| Iterator operations | Noexcept | `++`, `--`, `*`, `->`, comparisons |
+| Operation | Behavior |
+|-----------|----------|
+| `insert` / `emplace` / `operator[]` | Assumes element construction/copy/move does not throw |
+| `insert_unique` / `emplace_unique` | Same as insert |
+| `at` | Crashes on a missing key (no exception) |
+| `erase` / `clear` | Noexcept; destructors assumed not to throw |
+| `find` / `contains` / `count` | Noexcept; read-only, no allocation |
+| `reserve` / `rehash` | No container-thrown exceptions; allocator exceptions are not caught |
+| `swap` | Noexcept; swaps internal pointers |
+| Iterator operations | Noexcept (`++`, `--`, `*`, `->`, comparisons) |
 
 ## 8. Iterator and Reference Invalidation
 

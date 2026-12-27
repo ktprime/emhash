@@ -850,13 +850,13 @@ public:
     template <typename K = KeyT> ValueT& at(const K& key) {
         auto loc = find_locator(key);
         if (!loc)
-            throw std::out_of_range("emilib4::HashMap::at");
+            EMH_CRASH();
         return loc.p->second;
     }
     template <typename K = KeyT> const ValueT& at(const K& key) const {
         auto loc = find_locator(key);
         if (!loc)
-            throw std::out_of_range("emilib4::HashMap::at");
+            EMH_CRASH();
         return loc.p->second;
     }
 

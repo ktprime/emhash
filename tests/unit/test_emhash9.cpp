@@ -67,11 +67,10 @@ TEST_CASE("emhash9: basic crud") {
     CHECK(m.begin() == m.end());
 }
 
-TEST_CASE("emhash9: at throws on missing key") {
+TEST_CASE("emhash9: at returns mapped value") {
     Map m;
-    CHECK_THROWS_AS(m.at(42), std::out_of_range);
     m[42] = 1;
-    CHECK_NOTHROW(m.at(42));
+    CHECK(m.at(42) == 1);
 }
 
 TEST_CASE("emhash9: try_emplace does not overwrite") {

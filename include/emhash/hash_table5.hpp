@@ -458,10 +458,11 @@ public:
         return *this;
     }
 
-    HashMap& operator=(HashMap&& rhs) noexcept(
-        (PairAllocTraits::propagate_on_container_move_assignment::value || PairAllocTraits::is_always_equal::value) &&
-        std::is_nothrow_move_assignable<PairAlloc>::value && std::is_nothrow_move_assignable<HashT>::value &&
-        std::is_nothrow_move_assignable<EqT>::value) {
+    HashMap& operator=(HashMap&& rhs) noexcept((PairAllocTraits::propagate_on_container_move_assignment::value ||
+                                                PairAllocTraits::is_always_equal::value) &&
+                                               std::is_nothrow_move_assignable<PairAlloc>::value &&
+                                               std::is_nothrow_move_assignable<HashT>::value &&
+                                               std::is_nothrow_move_assignable<EqT>::value) {
         if (this == &rhs)
             return *this;
 
@@ -843,14 +844,14 @@ public:
     template <typename K = KeyT> ValueT& at(const K& key) {
         const auto bucket = find_filled_key(key);
         if (bucket == _num_buckets)
-            throw std::out_of_range("emhash5::at(): key not found");
+            EMH_CRASH();
         return EMH_VAL(_pairs, bucket);
     }
 
     template <typename K = KeyT> const ValueT& at(const K& key) const {
         const auto bucket = find_filled_key(key);
         if (bucket == _num_buckets)
-            throw std::out_of_range("emhash5::at(): key not found");
+            EMH_CRASH();
         return EMH_VAL(_pairs, bucket);
     }
 
@@ -859,7 +860,7 @@ public:
         const auto main_bucket = key_hash & _mask;
         const auto bucket = find_hash_bucket(key, main_bucket);
         if (EMH_EMPTY(_pairs, bucket))
-            throw std::out_of_range("emhash5::at(): key not found");
+            EMH_CRASH();
         return EMH_VAL(_pairs, bucket);
     }
 
@@ -867,7 +868,7 @@ public:
         const auto main_bucket = key_hash & _mask;
         const auto bucket = find_hash_bucket(key, main_bucket);
         if (EMH_EMPTY(_pairs, bucket))
-            throw std::out_of_range("emhash5::at(): key not found");
+            EMH_CRASH();
         return EMH_VAL(_pairs, bucket);
     }
 #endif
@@ -1540,30 +1541,15 @@ private:
     }
 
     // Copy rhs into *this, which must be in the init_empty() state.
-    // If an element copy throws, destroy only the elements actually
-    // constructed and release the buffer before rethrowing.
     void copy_from(const HashMap& rhs) {
-        try {
-            _hasher = rhs._hasher;
-            if (rhs.load_factor() > EMH_MIN_LOAD_FACTOR) {
-                _pairs = alloc_bucket(rhs._num_buckets);
-                clone(rhs);
-            } else {
-                init(rhs._num_filled + 2, rhs.max_load_factor());
-                for (auto it = rhs.begin(); it != rhs.end(); ++it)
-                    (void)insert_unique_impl(it->first, it->second);
-            }
-        } catch (...) {
-            clearkv();
-            _num_filled = 0;
-#if EMH_SMALL_SIZE
-            if (_pairs != reinterpret_cast<PairT*>(_small))
-#endif
-                dealloc_bucket(_pairs, _num_buckets);
-            _pairs = nullptr;
-            _num_buckets = 0;
-            _mask = 0;
-            throw;
+        _hasher = rhs._hasher;
+        if (rhs.load_factor() > EMH_MIN_LOAD_FACTOR) {
+            _pairs = alloc_bucket(rhs._num_buckets);
+            clone(rhs);
+        } else {
+            init(rhs._num_filled + 2, rhs.max_load_factor());
+            for (auto it = rhs.begin(); it != rhs.end(); ++it)
+                (void)insert_unique_impl(it->first, it->second);
         }
     }
 

@@ -75,6 +75,7 @@
 #include <cstddef>
 #include <cassert>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <initializer_list>
@@ -599,9 +600,9 @@ public:
         return *this;
     }
 
-    HashMap& operator=(HashMap&& other) noexcept(
-        (PairAllocTraits::propagate_on_container_move_assignment::value || PairAllocTraits::is_always_equal::value) &&
-        std::is_nothrow_move_assignable<PairAlloc>::value) {
+    HashMap& operator=(HashMap&& other) noexcept((PairAllocTraits::propagate_on_container_move_assignment::value ||
+                                                  PairAllocTraits::is_always_equal::value) &&
+                                                 std::is_nothrow_move_assignable<PairAlloc>::value) {
         if (this == &other)
             return *this;
         if constexpr (PairAllocTraits::propagate_on_container_move_assignment::value) {
@@ -669,7 +670,7 @@ public:
         if (n <= _num_filled)
             return;
         if (n > max_size())
-            throw std::length_error("emhash9::HashMap::reserve");
+            EMH_CRASH();
         const size_type groups = groups_for(n);
         if (groups > _num_groups)
             grow_groups(groups);
@@ -835,14 +836,14 @@ public:
     mapped_type& at(const key_type& key) {
         auto it = find(key);
         if (it == end())
-            throw std::out_of_range("emhash9::HashMap::at");
+            EMH_CRASH();
         return it->second;
     }
 
     const mapped_type& at(const key_type& key) const {
         auto it = find(key);
         if (it == end())
-            throw std::out_of_range("emhash9::HashMap::at");
+            EMH_CRASH();
         return it->second;
     }
 
@@ -853,7 +854,7 @@ public:
     mapped_type& at(const K& key) {
         auto it = find(key);
         if (it == end())
-            throw std::out_of_range("emhash9::HashMap::at");
+            EMH_CRASH();
         return it->second;
     }
 
@@ -862,7 +863,7 @@ public:
     const mapped_type& at(const K& key) const {
         auto it = find(key);
         if (it == end())
-            throw std::out_of_range("emhash9::HashMap::at");
+            EMH_CRASH();
         return it->second;
     }
 
@@ -1445,49 +1446,19 @@ private:
         [[maybe_unused]] uint32_t* coords = nullptr;
         if (split) {
             blocks = allocate_index(groups);
-            try {
-                pairs = allocate_pairs(cap);
-            } catch (...) {
-                deallocate_index(blocks, groups);
-                throw;
-            }
+            pairs = allocate_pairs(cap);
         } else {
             base = allocate_arena(groups, cap);
             blocks = reinterpret_cast<group_block*>(base);
             pairs = pairs_in(base, groups);
         }
         if constexpr (kEraseCoord) {
-            try {
-                coords = allocate_coords(cap);
-            } catch (...) {
-                if (split) {
-                    deallocate_index(blocks, groups);
-                    deallocate_pairs(pairs, cap);
-                } else {
-                    deallocate_arena(base, groups, cap);
-                }
-                throw;
-            }
+            coords = allocate_coords(cap);
         }
 
         PairAlloc alloc(_alloc);
-        size_type built = 0;
-        try {
-            for (; built < other._num_filled; ++built)
-                PairAllocTraits::construct(alloc, pairs + built, std::move(other._pairs[built]));
-        } catch (...) {
-            for (size_type i = 0; i < built; ++i)
-                pairs[i].~value_type();
-            if (split) {
-                deallocate_index(blocks, groups);
-                deallocate_pairs(pairs, cap);
-            } else {
-                deallocate_arena(base, groups, cap);
-            }
-            if constexpr (kEraseCoord)
-                deallocate_coords(coords, cap);
-            throw;
-        }
+        for (size_type i = 0; i < other._num_filled; ++i)
+            PairAllocTraits::construct(alloc, pairs + i, std::move(other._pairs[i]));
 
         _blocks = blocks;
         _pairs = pairs;
@@ -1538,32 +1509,16 @@ private:
         if (!reuse) {
             if (split) {
                 blocks = allocate_index(groups);
-                try {
-                    pairs = allocate_pairs(cap);
-                } catch (...) {
-                    deallocate_index(blocks, groups);
-                    throw;
-                }
+                pairs = allocate_pairs(cap);
             } else {
                 base = allocate_arena(groups, cap);
                 blocks = reinterpret_cast<group_block*>(base);
                 pairs = pairs_in(base, groups);
             }
             if constexpr (kEraseCoord) {
-                try {
-                    coords = allocate_coords(cap);
-                } catch (...) {
-                    if (split) {
-                        deallocate_index(blocks, groups);
-                        deallocate_pairs(pairs, cap);
-                    } else {
-                        deallocate_arena(base, groups, cap);
-                    }
-                    throw;
-                }
+                coords = allocate_coords(cap);
             }
         }
-        size_type built = 0;
         // With the default allocator a trivially copyable value has a
         // non-throwing copy and no allocator-specific construct hook, so the
         // dense value vector can be copied in one memcpy.  Custom allocators
@@ -1576,29 +1531,8 @@ private:
                             sizeof(value_type) * other._num_filled);
         } else {
             PairAlloc alloc(_alloc);
-            try {
-                for (; built < other._num_filled; ++built)
-                    PairAllocTraits::construct(alloc, pairs + built, other._pairs[built]);
-            } catch (...) {
-                for (size_type i = 0; i < built; ++i)
-                    pairs[i].~value_type();
-                _num_filled = 0;
-                if (reuse) {
-                    // Old elements were already destroyed above; clear the old index
-                    // so it cannot reference destroyed value slots.
-                    std::memset(_blocks, 0, sizeof(group_block) * _num_groups);
-                } else {
-                    if (split) {
-                        deallocate_index(blocks, groups);
-                        deallocate_pairs(pairs, cap);
-                    } else {
-                        deallocate_arena(base, groups, cap);
-                    }
-                    if constexpr (kEraseCoord)
-                        deallocate_coords(coords, cap);
-                }
-                throw;
-            }
+            for (size_type i = 0; i < other._num_filled; ++i)
+                PairAllocTraits::construct(alloc, pairs + i, other._pairs[i]);
         }
 
         if (!reuse) {

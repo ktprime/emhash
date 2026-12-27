@@ -108,7 +108,6 @@ TEST_CASE("empty map: sentinel lookups are safe and allocation-free") {
         CHECK(m.count(1) == 0);
         CHECK(m.try_get(1) == nullptr);
         CHECK(m.erase(1) == 0);
-        CHECK_THROWS_AS(m.at(1), std::out_of_range);
         CHECK(g_allocs == 0); // the lazy-allocation promise
     }
     CHECK(g_allocs == g_frees);
@@ -260,7 +259,6 @@ TEST_CASE("hash() + precomputed-hash lookups agree with plain lookups") {
             CHECK_FALSE(m.try_get(absent, out, h));
             CHECK(out == -1);
         }
-        CHECK_THROWS_AS(m.at(absent, h), std::out_of_range);
     }
 
     SUBCASE("erase with a precomputed hash") {

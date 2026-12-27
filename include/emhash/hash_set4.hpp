@@ -342,48 +342,21 @@ public:
     }
 
     // Move other's keys into storage allocated with this set's allocator.
-    // Requires *this to be empty with no storage; on success other is released,
-    // on failure *this is left empty and the exception is rethrown.
+    // Requires *this to be empty with no storage; on success other is released.
     void move_elements_from(HashSet& other) {
-        try {
-            if (other._num_filled != 0) {
-                reserve(other._num_filled);
-                for (auto it = other.begin(); it != other.end(); ++it)
-                    (void)insert_unique(std::move(*it));
-            }
-        } catch (...) {
-            if (need_explicit_dtor())
-                clearkv();
-            dealloc_bucket(_pairs, _num_buckets);
-            _pairs = nullptr;
-            _bitmask = nullptr;
-            _num_buckets = 0;
-            _mask = 0;
-            _last = 0;
-            _num_filled = 0;
-            throw;
+        if (other._num_filled != 0) {
+            reserve(other._num_filled);
+            for (auto it = other.begin(); it != other.end(); ++it)
+                (void)insert_unique(std::move(*it));
         }
         other.release_all();
     }
 
     // Copy other into *this, which must be in the init_empty() state.
-    // If a key copy throws, destroy only the keys actually constructed and
-    // release the buffer before rethrowing.
     void copy_from(const HashSet& other) {
-        try {
-            _pairs = alloc_bucket(other._num_buckets);
-            _num_buckets = other._num_buckets;
-            clone(other);
-        } catch (...) {
-            if (need_explicit_dtor())
-                clearkv();
-            _num_filled = 0;
-            dealloc_bucket(_pairs, _num_buckets);
-            _pairs = nullptr;
-            _bitmask = nullptr;
-            _num_buckets = 0;
-            throw;
-        }
+        _pairs = alloc_bucket(other._num_buckets);
+        _num_buckets = other._num_buckets;
+        clone(other);
     }
 
     PairT* alloc_bucket(size_type num_buckets) { return PairAllocTraits::allocate(_alloc, alloc_count(num_buckets)); }
@@ -420,8 +393,7 @@ public:
         copy_from(other);
     }
 
-    HashSet(const HashSet& other, const allocator_type& alloc)
-        : _hasher(other._hasher), _eq(other._eq), _alloc(alloc) {
+    HashSet(const HashSet& other, const allocator_type& alloc) : _hasher(other._hasher), _eq(other._eq), _alloc(alloc) {
         init_empty();
         copy_from(other);
     }
@@ -434,9 +406,9 @@ public:
         steal_storage_from(other);
     }
 
-    HashSet(HashSet&& other, const allocator_type& alloc)
-        noexcept(PairAllocTraits::is_always_equal::value && std::is_nothrow_move_constructible<HashT>::value &&
-                 std::is_nothrow_move_constructible<EqT>::value)
+    HashSet(HashSet&& other, const allocator_type& alloc) noexcept(PairAllocTraits::is_always_equal::value &&
+                                                                   std::is_nothrow_move_constructible<HashT>::value &&
+                                                                   std::is_nothrow_move_constructible<EqT>::value)
         : _hasher(std::move(other._hasher)), _eq(std::move(other._eq)), _alloc(alloc) {
         if (_alloc == other._alloc) {
             _mlf = other._mlf;
@@ -470,10 +442,11 @@ public:
         return *this;
     }
 
-    HashSet& operator=(HashSet&& other) noexcept(
-        (PairAllocTraits::propagate_on_container_move_assignment::value || PairAllocTraits::is_always_equal::value) &&
-        std::is_nothrow_move_assignable<PairAlloc>::value && std::is_nothrow_move_assignable<HashT>::value &&
-        std::is_nothrow_move_assignable<EqT>::value) {
+    HashSet& operator=(HashSet&& other) noexcept((PairAllocTraits::propagate_on_container_move_assignment::value ||
+                                                  PairAllocTraits::is_always_equal::value) &&
+                                                 std::is_nothrow_move_assignable<PairAlloc>::value &&
+                                                 std::is_nothrow_move_assignable<HashT>::value &&
+                                                 std::is_nothrow_move_assignable<EqT>::value) {
         if (this != &other) {
             if constexpr (PairAllocTraits::propagate_on_container_move_assignment::value) {
                 release_all();

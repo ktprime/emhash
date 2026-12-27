@@ -194,7 +194,6 @@ template <typename Map> void test_lookup(int n) {
     // at
     for (int i = 0; i < n; i++)
         CHECK(m.at(keys[i]) == make_value(i));
-    CHECK_THROWS_AS(m.at("nonexistent"), std::out_of_range);
 }
 
 TEST_CASE("emhash8 lookup small data") {

@@ -25,7 +25,7 @@ The API is largely compatible with `std::unordered_map`.
 | Method | Notes |
 |--------|-------|
 | `operator[]` | Identical behavior |
-| `at()` | Identical behavior (throws `std::out_of_range` on missing key, same as std::unordered_map) |
+| `at()` | Returns mapped value; crashes on a missing key instead of throwing `std::out_of_range` |
 | `insert()` | Identical behavior |
 | `emplace()` | Identical behavior |
 | `erase(key)` | Identical behavior |
@@ -48,7 +48,7 @@ The API is largely compatible with `std::unordered_map`.
 |---------|---------------------|--------|
 | **Reference stability** | Guaranteed (node-based) | **Not guaranteed** (open addressing) |
 | **Iterator invalidation** | Only on erase of that element | On any insert/erase/rehash |
-| **`at()` on missing key** | Throws `std::out_of_range` | Throws `std::out_of_range` (same as std) |
+| **`at()` on missing key** | Throws `std::out_of_range` | Crashes the process (no exceptions) |
 | **`max_load_factor()`** | Can be set freely | Settable at runtime (0.80 default, up to 0.999 with `EMH_HIGH_LOAD`) |
 | **`bucket()` / `bucket_size()`** | Available | Available only with `EMH_STATIS` compile flag |
 | **`equal_range()`** | Available | Available (all versions) |
@@ -60,7 +60,7 @@ The API is largely compatible with `std::unordered_map`.
 | Method | Description |
 |--------|-------------|
 | `insert_unique(key, val)` | Direct insert without lookup — faster when key is guaranteed unique |
-| `try_get(key)` | Returns `ValueT*` (`nullptr` if not found) — avoids exception overhead |
+| `try_get(key)` | Returns `ValueT*` (`nullptr` if not found) — safe alternative to `at()` |
 | `try_set(key, val)` | Set value if key exists, do nothing if it doesn't. Returns `bool`. (emhash5/8, emilib1/2/3) |
 | `set_get(key, val)` | Sets new value, returns old value (emhash5/8). Different signature in emilib: `set_get(key, val, oldv)` returns `bool` (emilib1/2/3) |
 | `_erase(it)` | Erase by iterator returning void — slightly faster than `erase()` (emhash5/6/7 and emilib1/2/3) |
@@ -78,7 +78,8 @@ try {
     // handle missing key
 }
 
-// emhash: use find() or try_get()
+// emhash: at() does not throw; on a missing key it terminates the process.
+// Use find() or try_get() when the key may be absent:
 if (auto it = map.find(key); it != map.end()) {
     auto val = it->second;
 }
@@ -154,7 +155,7 @@ Typical speedup when migrating from `std::unordered_map`:
 ## What NOT to Do
 
 1. **Don't store references/pointers to elements** — they may be invalidated
-2. **Don't use `at()` for hot-path lookups** — emhash's `at()` throws `std::out_of_range` (same as std) which incurs exception overhead; prefer `try_get()` for performance-critical code
+2. **Don't use `at()` for lookups that may miss** — emhash's `at()` terminates the process on a missing key (no exception can be caught); prefer `find()` or `try_get()` for performance-critical code
 3. **Don't use `bucket()` / `bucket_size()`** — not available in open addressing
 4. **Don't assume iterator stability** — any modification may invalidate all iterators
 

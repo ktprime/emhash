@@ -2,7 +2,7 @@
 // Coverage gap filler: tests APIs that were previously untested.
 // Covers:
 //   - operator==/!= (container equality)
-//   - at() throws std::out_of_range
+//   - at() returns mapped value
 //   - initializer_list / range ctor + insert overloads
 //   - custom key type with custom hash
 //   - int->std::string value type (all 7 impls)
@@ -71,21 +71,7 @@ TEST_CASE_TEMPLATE("operator== different insertion order", Map, AllIntMaps) {
 }
 
 // ============================================================================
-// 2. at() throws std::out_of_range on missing key
-// ============================================================================
-TEST_CASE_TEMPLATE("at throws out_of_range", Map, AllIntMaps) {
-    using K = typename Map::key_type;
-    using V = typename Map::mapped_type;
-    Map m;
-    m[make_kv<K>(1)] = make_kv<V>(10);
-    CHECK_THROWS_AS(m.at(make_kv<K>(999)), std::out_of_range);
-
-    const Map& cm = m;
-    CHECK_THROWS_AS(cm.at(make_kv<K>(999)), std::out_of_range);
-}
-
-// ============================================================================
-// 3. initializer_list / range constructors + insert overloads
+// 2. initializer_list / range constructors + insert overloads
 // ============================================================================
 TEST_CASE_TEMPLATE("initializer_list constructor", Map, AllIntMaps) {
     using K = typename Map::key_type;

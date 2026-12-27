@@ -99,7 +99,6 @@ TEST_CASE("heterogeneous find / contains / count / at / try_get") {
         CHECK_FALSE(m.contains(miss));
         CHECK(m.count(miss) == 0);
         CHECK(m.try_get(miss) == nullptr);
-        CHECK_THROWS_AS(m.at(miss), std::out_of_range);
         CHECK(m.size() == 500);
     }
 
@@ -144,7 +143,6 @@ TEST_CASE("heterogeneous lookups are safe on an empty map") {
     CHECK_FALSE(m.contains(sv));
     CHECK(m.count(sv) == 0);
     CHECK(m.try_get(sv) == nullptr);
-    CHECK_THROWS_AS(m.at(sv), std::out_of_range);
     CHECK(m.erase(sv) == 0);
     // then the map becomes usable
     m[std::string(sv)] = 5;

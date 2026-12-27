@@ -339,28 +339,14 @@ public:
         : _hasher(other._hasher), _eq(other._eq),
           _alloc(PairAllocTraits::select_on_container_copy_construction(other._alloc)),
           _state_alloc(StateAllocTraits::select_on_container_copy_construction(other._state_alloc)) {
-        try {
-            rehash(1);
-            clone(other);
-        } catch (...) {
-            clear_data();
-            _num_filled = 0;
-            release_buffers();
-            throw;
-        }
+        rehash(1);
+        clone(other);
     }
 
     HashMap(const HashMap& other, const AllocT& alloc)
         : _hasher(other._hasher), _eq(other._eq), _alloc(alloc), _state_alloc(alloc) {
-        try {
-            rehash(1);
-            clone(other);
-        } catch (...) {
-            clear_data();
-            _num_filled = 0;
-            release_buffers();
-            throw;
-        }
+        rehash(1);
+        clone(other);
     }
 
     HashMap(HashMap&& other) noexcept {
@@ -391,8 +377,6 @@ public:
 
     HashMap& operator=(const HashMap& other) {
         if (this != &other) {
-            // Copy-and-swap gives the strong exception guarantee: if copying an
-            // element throws, *this keeps its old contents and nothing leaks.
             if constexpr (PairAllocTraits::propagate_on_container_copy_assignment::value) {
                 HashMap tmp(other, other.get_allocator());
                 swap(tmp);
@@ -441,18 +425,11 @@ public:
             memcpy(reinterpret_cast<char*>(_pairs), reinterpret_cast<const char*>(other._pairs), pairs_size);
             _num_filled = other._num_filled;
         } else {
-            try {
-                for (auto it = other.cbegin(); it.bucket() != _num_buckets; ++it) {
-                    const auto bucket = it.bucket();
-                    new (_pairs + bucket_to_slot(bucket)) PairT(*it);
-                    _states[bucket] = other._states[bucket];
-                    ++_num_filled;
-                }
-            } catch (...) {
-                clear_data();
-                _num_filled = 0;
-                clear_meta();
-                throw;
+            for (auto it = other.cbegin(); it.bucket() != _num_buckets; ++it) {
+                const auto bucket = it.bucket();
+                new (_pairs + bucket_to_slot(bucket)) PairT(*it);
+                _states[bucket] = other._states[bucket];
+                ++_num_filled;
             }
             _num_filled = other._num_filled;
         }
@@ -530,14 +507,14 @@ public:
     template <typename K = KeyT> ValueT& at(const K& key) {
         const auto bucket = find_filled_bucket(key);
         if (bucket == _num_buckets)
-            throw std::out_of_range("emilib1::HashMap::at(): key not found");
+            EMH_CRASH();
         return _pairs[bucket].second;
     }
 
     template <typename K = KeyT> const ValueT& at(const K& key) const {
         const auto bucket = find_filled_bucket(key);
         if (bucket == _num_buckets)
-            throw std::out_of_range("emilib1::HashMap::at(): key not found");
+            EMH_CRASH();
         return _pairs[bucket].second;
     }
 

@@ -858,7 +858,7 @@ public:
 
         auto new_pairs = static_cast<PairT*>(malloc((2 + num_buckets) * sizeof(PairT)));
         if (!new_pairs)
-            throw std::bad_alloc();
+            EMH_CRASH();
         const auto old_num_filled = _num_filled;
         const auto old_num_buckets = _num_buckets;
         auto old_pairs = _pairs;
@@ -924,24 +924,12 @@ private:
     }
 
     // Copy other into *this, which must be in the init_empty() state.
-    // If an element copy throws, destroy only the elements actually
-    // constructed and release the buffer before rethrowing.
     void copy_from(const lru_cache& other) {
         _pairs = static_cast<PairT*>(malloc((2 + other._num_buckets) * sizeof(PairT)));
         if (!_pairs)
-            throw std::bad_alloc();
+            EMH_CRASH();
         _num_buckets = other._num_buckets;
-        try {
-            clone(other);
-        } catch (...) {
-            if (is_notrivially())
-                clearkv();
-            _num_filled = 0;
-            free(_pairs);
-            _pairs = nullptr;
-            _num_buckets = 0;
-            throw;
-        }
+        clone(other);
     }
 
     // Can we fit another element?

@@ -364,16 +364,7 @@ public:
         rehash(n);
     }
 
-    HashSet(const HashSet& other) {
-        try {
-            clone(other);
-        } catch (...) {
-            clear_data();
-            _num_filled = 0;
-            release_buffers();
-            throw;
-        }
-    }
+    HashSet(const HashSet& other) { clone(other); }
 
     HashSet(HashSet&& other) noexcept { swap(other); }
 
@@ -393,8 +384,6 @@ public:
 
     HashSet& operator=(const HashSet& other) {
         if (this != &other) {
-            // Copy-and-swap gives the strong exception guarantee: if copying a
-            // key throws, *this keeps its old contents and nothing leaks.
             HashSet tmp(other);
             swap(tmp);
         }
@@ -434,18 +423,11 @@ public:
                    (_num_buckets + 1) * sizeof(_pairs[0]));
             _num_filled = other._num_filled;
         } else {
-            try {
-                for (auto it = other.cbegin(); it.bucket() != _num_buckets; ++it) {
-                    const auto bucket = it.bucket();
-                    new (_pairs + bucket) PairT(*it);
-                    _states[bucket] = other._states[bucket];
-                    ++_num_filled;
-                }
-            } catch (...) {
-                clear_data();
-                _num_filled = 0;
-                clear_meta();
-                throw;
+            for (auto it = other.cbegin(); it.bucket() != _num_buckets; ++it) {
+                const auto bucket = it.bucket();
+                new (_pairs + bucket) PairT(*it);
+                _states[bucket] = other._states[bucket];
+                ++_num_filled;
             }
             _num_filled = other._num_filled;
         }
@@ -795,11 +777,11 @@ public:
 
         auto* new_state = static_cast<decltype(_states)>(malloc(state_size));
         if (!new_state)
-            throw std::bad_alloc();
+            EMH_CRASH();
         auto* new_pairs = static_cast<decltype(_pairs)>(malloc(pairs_size));
         if (!new_pairs) {
             free(new_state);
-            throw std::bad_alloc();
+            EMH_CRASH();
         }
 
         auto old_num_filled = _num_filled;
