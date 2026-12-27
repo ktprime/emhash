@@ -885,7 +885,7 @@ public:
             return {iterator(&loc.pg->m[loc.n], loc.p), true};
         } else {
             loc = find_empty_slot_and_insert(pos0, hash);
-            new (loc.p) PairT(std::forward<K>(key), std::forward<V>(val));
+            emh_construct_noexcept([&] { new (loc.p) PairT(std::forward<K>(key), std::forward<V>(val)); });
             _num_filled++;
             return {iterator(&loc.pg->m[loc.n], loc.p), true};
         }
@@ -979,7 +979,7 @@ public:
             return loc.p->second;
         } else {
             auto loc = find_empty_slot_and_insert(pos0, hash);
-            new (loc.p) PairT(key, ValueT());
+            emh_construct_noexcept([&] { new (loc.p) PairT(key, ValueT()); });
             _num_filled++;
             return loc.p->second;
         }
@@ -1016,7 +1016,7 @@ public:
             return loc.p->second;
         } else {
             auto loc = find_empty_slot_and_insert(pos0, hash);
-            new (loc.p) PairT(std::move(key), ValueT());
+            emh_construct_noexcept([&] { new (loc.p) PairT(std::move(key), ValueT()); });
             _num_filled++;
             return loc.p->second;
         }
@@ -1429,7 +1429,7 @@ private:
                 while (mask) {
                     auto n = unchecked_ctz(mask);
                     auto slot = gn * N + n;
-                    new (_pairs + slot) PairT(other._pairs[slot]);
+                    emh_construct_noexcept([&] { new (_pairs + slot) PairT(other._pairs[slot]); });
                     mask &= mask - 1;
                 }
             }
@@ -1552,7 +1552,7 @@ private:
         // Insert new element first (only one hash computation)
         auto pos0 = position_for(hash);
         auto loc = find_empty_slot_and_insert(pos0, hash);
-        new (loc.p) PairT(std::forward<Args>(args)...);
+        emh_construct_noexcept([&] { new (loc.p) PairT(std::forward<Args>(args)...); });
         _num_filled = 1;
 
         // Transfer old elements
@@ -1585,9 +1585,9 @@ private:
     // Move or copy element during rehash (move_if_noexcept semantics)
     void transfer_element(const locator& dst, PairT& src) {
         if constexpr (std::is_nothrow_move_constructible<PairT>::value || !std::is_copy_constructible<PairT>::value) {
-            new (dst.p) PairT(std::move(src));
+            emh_construct_noexcept([&] { new (dst.p) PairT(std::move(src)); });
         } else {
-            new (dst.p) PairT(src);
+            emh_construct_noexcept([&] { new (dst.p) PairT(src); });
         }
     }
 

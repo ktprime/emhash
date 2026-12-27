@@ -873,9 +873,11 @@ public:
     EMH9_FORCEINLINE mapped_type& operator[](const key_type& key) {
         return insert_core<false>(hash_key(key), key,
                                   [&](value_type* p) {
-                                      ::new (static_cast<void*>(p))
-                                          value_type(std::piecewise_construct, std::forward_as_tuple(key),
-                                                     std::forward_as_tuple());
+                                      emh_construct_noexcept([&] {
+                                          new (static_cast<void*>(p))
+                                              value_type(std::piecewise_construct, std::forward_as_tuple(key),
+                                                         std::forward_as_tuple());
+                                      });
                                   })
             ->second;
     }
@@ -883,9 +885,11 @@ public:
     EMH9_FORCEINLINE mapped_type& operator[](key_type&& key) {
         return insert_core<false>(hash_key(key), key,
                                   [&](value_type* p) {
-                                      ::new (static_cast<void*>(p))
-                                          value_type(std::piecewise_construct, std::forward_as_tuple(std::move(key)),
-                                                     std::forward_as_tuple());
+                                      emh_construct_noexcept([&] {
+                                          new (static_cast<void*>(p)) value_type(std::piecewise_construct,
+                                                                                 std::forward_as_tuple(std::move(key)),
+                                                                                 std::forward_as_tuple());
+                                      });
                                   })
             ->second;
     }
@@ -974,16 +978,20 @@ public:
     EMH9_FORCEINLINE std::pair<iterator, bool> try_emplace(const key_type& key, Args&&... args) {
         const uint64_t h = hash_key(key);
         return insert_impl(h, key, [&](value_type* p) {
-            ::new (static_cast<void*>(p)) value_type(std::piecewise_construct, std::forward_as_tuple(key),
-                                                     std::forward_as_tuple(std::forward<Args>(args)...));
+            emh_construct_noexcept([&] {
+                new (static_cast<void*>(p)) value_type(std::piecewise_construct, std::forward_as_tuple(key),
+                                                       std::forward_as_tuple(std::forward<Args>(args)...));
+            });
         });
     }
 
     template <typename... Args> EMH9_FORCEINLINE std::pair<iterator, bool> try_emplace(key_type&& key, Args&&... args) {
         const uint64_t h = hash_key(key);
         return insert_impl(h, key, [&](value_type* p) {
-            ::new (static_cast<void*>(p)) value_type(std::piecewise_construct, std::forward_as_tuple(std::move(key)),
-                                                     std::forward_as_tuple(std::forward<Args>(args)...));
+            emh_construct_noexcept([&] {
+                new (static_cast<void*>(p)) value_type(std::piecewise_construct, std::forward_as_tuple(std::move(key)),
+                                                       std::forward_as_tuple(std::forward<Args>(args)...));
+            });
         });
     }
 
@@ -1105,7 +1113,8 @@ private:
     template <typename K, typename V> size_type insert_unique_impl(K&& key, V&& val) {
         const uint64_t h = hash_key(key);
         return insert_new(h, [&](value_type* p) {
-            ::new (static_cast<void*>(p)) value_type(std::forward<K>(key), std::forward<V>(val));
+            emh_construct_noexcept(
+                [&] { new (static_cast<void*>(p)) value_type(std::forward<K>(key), std::forward<V>(val)); });
         });
     }
 
@@ -1458,7 +1467,7 @@ private:
 
         PairAlloc alloc(_alloc);
         for (size_type i = 0; i < other._num_filled; ++i)
-            PairAllocTraits::construct(alloc, pairs + i, std::move(other._pairs[i]));
+            emh_construct_noexcept([&] { PairAllocTraits::construct(alloc, pairs + i, std::move(other._pairs[i])); });
 
         _blocks = blocks;
         _pairs = pairs;
@@ -1532,7 +1541,7 @@ private:
         } else {
             PairAlloc alloc(_alloc);
             for (size_type i = 0; i < other._num_filled; ++i)
-                PairAllocTraits::construct(alloc, pairs + i, other._pairs[i]);
+                emh_construct_noexcept([&] { PairAllocTraits::construct(alloc, pairs + i, other._pairs[i]); });
         }
 
         if (!reuse) {
@@ -1578,7 +1587,8 @@ private:
                 std::memcpy(static_cast<void*>(np), static_cast<const void*>(op), n_filled * sizeof(value_type));
         } else {
             for (size_type i = 0; i < n_filled; ++i)
-                ::new (static_cast<void*>(np + i)) value_type(std::move_if_noexcept(op[i]));
+                emh_construct_noexcept(
+                    [&] { new (static_cast<void*>(np + i)) value_type(std::move_if_noexcept(op[i])); });
         }
 
         const size_type nmask = groups - 1;
@@ -2033,8 +2043,9 @@ private:
 
     template <typename V> EMH_INLINE std::pair<iterator, bool> insert_value(V&& value) {
         const uint64_t h = hash_key(value.first);
-        return insert_impl(h, value.first,
-                           [&](value_type* p) { ::new (static_cast<void*>(p)) value_type(std::forward<V>(value)); });
+        return insert_impl(h, value.first, [&](value_type* p) {
+            emh_construct_noexcept([&] { new (static_cast<void*>(p)) value_type(std::forward<V>(value)); });
+        });
     }
 
     /// Place an element whose key is known to be absent: probe from the home

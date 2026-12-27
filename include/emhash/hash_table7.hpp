@@ -125,7 +125,7 @@ of resizing granularity. Ignoring variance, the expected occurrences of list siz
 #define EMH_BUCKET(p, n) p[n].first
 #define EMH_PKV(p, n) p[n].second
 #define EMH_NEW(key, val, bucket)                                                                                      \
-    new (_pairs + bucket) PairT(bucket, value_type(key, val));                                                         \
+    emh_construct_noexcept([&] { new (_pairs + bucket) PairT(bucket, value_type(key, val)); });                        \
     _num_filled++;                                                                                                     \
     emh_set(bucket)
 #elif EMH_BUCKET_INDEX == 2
@@ -134,7 +134,7 @@ of resizing granularity. Ignoring variance, the expected occurrences of list siz
 #define EMH_BUCKET(p, n) p[n].second
 #define EMH_PKV(p, n) p[n].first
 #define EMH_NEW(key, val, bucket)                                                                                      \
-    new (_pairs + bucket) PairT(value_type(key, val), bucket);                                                         \
+    emh_construct_noexcept([&] { new (_pairs + bucket) PairT(value_type(key, val), bucket); });                        \
     _num_filled++;                                                                                                     \
     emh_set(bucket)
 #else
@@ -143,7 +143,7 @@ of resizing granularity. Ignoring variance, the expected occurrences of list siz
 #define EMH_BUCKET(p, n) p[n].bucket
 #define EMH_PKV(p, n) p[n]
 #define EMH_NEW(key, val, bucket)                                                                                      \
-    new (_pairs + (bucket)) PairT(key, val, bucket);                                                                   \
+    emh_construct_noexcept([&] { new (_pairs + (bucket)) PairT(key, val, bucket); });                                  \
     _num_filled++;                                                                                                     \
     emh_set(bucket)
 #endif
@@ -710,7 +710,7 @@ public:
 
             for (auto it = rhs.cbegin(); it.bucket() < _num_buckets; ++it) {
                 const auto bucket = it.bucket();
-                new (_pairs + bucket) PairT(opairs[bucket]);
+                emh_construct_noexcept([&] { new (_pairs + bucket) PairT(opairs[bucket]); });
                 EMH_BUCKET(_pairs, bucket) = EMH_BUCKET(opairs, bucket);
                 emh_set(bucket);
                 ++_num_filled;
@@ -1688,7 +1688,7 @@ private:
         const auto next_bucket = EMH_BUCKET(_pairs, kbucket);
         const auto new_bucket = find_empty_bucket(next_bucket, kbucket);
         const auto prev_bucket = find_prev_bucket(kmain, kbucket);
-        new (_pairs + new_bucket) PairT(std::move(_pairs[kbucket]));
+        emh_construct_noexcept([&] { new (_pairs + new_bucket) PairT(std::move(_pairs[kbucket])); });
         if (need_explicit_dtor())
             _pairs[kbucket].~PairT();
 

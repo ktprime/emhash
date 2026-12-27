@@ -66,8 +66,8 @@
 #undef EMH_ENTRY
 #endif
 
-#define EMH_ENTRY(key, bucket) new (_pairs + bucket) PairT(key, bucket), _num_filled++
-#define EMH_MOVE(bucket, bobj) new (_pairs + bucket) PairT(bobj)
+#define EMH_ENTRY(key, bucket) emh_construct_noexcept([&] { new (_pairs + bucket) PairT(key, bucket); }), _num_filled++
+#define EMH_MOVE(bucket, bobj) emh_construct_noexcept([&] { new (_pairs + bucket) PairT(bobj); })
 
 namespace emhash2 {
 
@@ -720,7 +720,8 @@ public:
         const auto prev_bucket = find_prev_bucket(main_bucket, last_bucket);
 
         if (!std::is_trivially_destructible<KeyT>::value) {
-            new (_pairs + bucket) PairT(std::move(key), last_next != last_bucket ? last_next : bucket);
+            emh_construct_noexcept(
+                [&] { new (_pairs + bucket) PairT(std::move(key), last_next != last_bucket ? last_next : bucket); });
 #ifdef TEST_SLOT_FEATURE
             _pairs[bucket]->slot = bucket;
 #endif

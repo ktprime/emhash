@@ -62,7 +62,7 @@
 #define EMH_EQHASH(n, key_hash) ((static_cast<size_type>(key_hash) & ~_mask) == (_index[n].slot & ~_mask))
 // #define EMH_EQHASH(n, key_hash) ((size_type)(key_hash - _index[n].slot) & ~_mask) == 0
 #define EMH_NEW(key, bucket, key_hash)                                                                                 \
-    new (_pairs + _num_filled) value_type(key);                                                                        \
+    emh_construct_noexcept([&] { new (_pairs + _num_filled) value_type(key); });                                       \
     _etail = bucket;                                                                                                   \
     _index[bucket] = {bucket, _num_filled++ | (static_cast<size_type>(key_hash) & ~_mask)}
 
@@ -425,7 +425,7 @@ public:
             // Grow _num_filled with each constructed slot so that a throwing
             // copy leaves only successfully constructed elements counted.
             for (size_type slot = 0; slot < rhs._num_filled; slot++) {
-                new (_pairs + slot) value_type(opairs[slot]);
+                emh_construct_noexcept([&] { new (_pairs + slot) value_type(opairs[slot]); });
                 ++_num_filled;
             }
         }
@@ -1011,7 +1011,7 @@ public:
                        _num_filled * sizeof(value_type));
         } else {
             for (size_type slot = 0; slot < _num_filled; slot++) {
-                new (new_pairs + slot) value_type(std::move(_pairs[slot]));
+                emh_construct_noexcept([&] { new (new_pairs + slot) value_type(std::move(_pairs[slot])); });
                 if (need_explicit_dtor())
                     _pairs[slot].~value_type();
             }

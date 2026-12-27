@@ -452,7 +452,7 @@ public:
             // Copy live pairs one by one and publish each state after its pair is constructed.
             for (auto it = other.cbegin(); it.bucket() != _num_buckets; ++it) {
                 const auto bucket = it.bucket();
-                new (&pair_at(bucket)) PairT(*it);
+                emh_construct_noexcept([&] { new (&pair_at(bucket)) PairT(*it); });
                 _states[bucket] = other._states[bucket];
                 ++_num_filled;
             }
@@ -628,7 +628,7 @@ public:
         const auto bucket = find_or_allocate(key, bempty);
 
         if (bempty) {
-            new (&pair_at(bucket)) PairT(std::forward<K>(key), std::forward<V>(val));
+            emh_construct_noexcept([&] { new (&pair_at(bucket)) PairT(std::forward<K>(key), std::forward<V>(val)); });
             _num_filled++;
         }
         return {{this, bucket}, bempty};
@@ -638,7 +638,7 @@ public:
         bool bempty = true;
         const auto bucket = find_or_allocate(value.first, bempty);
         if (bempty) {
-            new (&pair_at(bucket)) PairT(value);
+            emh_construct_noexcept([&] { new (&pair_at(bucket)) PairT(value); });
             _num_filled++;
         }
         return {{this, bucket}, bempty};
@@ -648,7 +648,7 @@ public:
         bool bempty = true;
         const auto bucket = find_or_allocate(value.first, bempty);
         if (bempty) {
-            new (&pair_at(bucket)) PairT(std::move(value));
+            emh_construct_noexcept([&] { new (&pair_at(bucket)) PairT(std::move(value)); });
             _num_filled++;
         }
         return {{this, bucket}, bempty};
@@ -731,7 +731,7 @@ private:
         const auto bucket = find_empty_slot(main_bucket, 0);
 
         set_states(bucket, key_h2);
-        new (&pair_at(bucket)) PairT(std::forward<K>(key), std::forward<V>(val));
+        emh_construct_noexcept([&] { new (&pair_at(bucket)) PairT(std::forward<K>(key), std::forward<V>(val)); });
         _num_filled++;
         return bucket;
     }
@@ -767,7 +767,7 @@ public:
 
         // Check if inserting a new val rather than overwriting an old entry
         if (bempty) {
-            new (&pair_at(bucket)) PairT(std::forward<K>(key), std::forward<V>(val));
+            emh_construct_noexcept([&] { new (&pair_at(bucket)) PairT(std::forward<K>(key), std::forward<V>(val)); });
             _num_filled++;
         } else {
             pair_at(bucket).second = std::forward<V>(val);
@@ -782,7 +782,7 @@ public:
         const auto bucket = find_or_allocate(key, bempty);
         /* Check if inserting a new value rather than overwriting an old entry */
         if (bempty) {
-            new (&pair_at(bucket)) PairT(key, val);
+            emh_construct_noexcept([&] { new (&pair_at(bucket)) PairT(key, val); });
             _num_filled++;
         } else {
             oldv = pair_at(bucket).second;
@@ -796,7 +796,7 @@ public:
         const auto bucket = find_or_allocate(key, bempty);
         /* Check if inserting a new value rather than overwriting an old entry */
         if (bempty) {
-            new (&pair_at(bucket)) PairT(key, std::move(ValueT()));
+            emh_construct_noexcept([&] { new (&pair_at(bucket)) PairT(key, std::move(ValueT())); });
             _num_filled++;
         }
 
@@ -807,7 +807,7 @@ public:
         bool bempty = true;
         const auto bucket = find_or_allocate(key, bempty);
         if (bempty) {
-            new (&pair_at(bucket)) PairT(std::move(key), std::move(ValueT()));
+            emh_construct_noexcept([&] { new (&pair_at(bucket)) PairT(std::move(key), std::move(ValueT())); });
             _num_filled++;
         }
 
@@ -1012,7 +1012,7 @@ public:
                 const auto bucket = find_empty_slot(main_bucket, 0);
 
                 set_states(bucket, key_h2);
-                new (&pair_at(bucket)) PairT(std::move(src_pair));
+                emh_construct_noexcept([&] { new (&pair_at(bucket)) PairT(std::move(src_pair)); });
                 _num_filled++;
                 if (need_explicit_dtor())
                     src_pair.~PairT();

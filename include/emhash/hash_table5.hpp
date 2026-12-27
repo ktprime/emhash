@@ -77,7 +77,7 @@
 #define EMH_BUCKET(p, n) p[n].first
 #define EMH_PKV(p, n) p[n].second
 #define EMH_NEW(key, val, bucket)                                                                                      \
-    new (_pairs + bucket) PairT(bucket, value_type(key, val));                                                         \
+    emh_construct_noexcept([&] { new (_pairs + bucket) PairT(bucket, value_type(key, val)); });                        \
     _num_filled++
 #elif EMH_BUCKET_INDEX == 2
 #ifdef EMH_PREVET
@@ -89,7 +89,7 @@
 #define EMH_PREVET(p, n) emh_prevet_get(p, n)
 #define EMH_PKV(p, n) p[n].first
 #define EMH_NEW(key, val, bucket)                                                                                      \
-    new (_pairs + bucket) PairT(value_type(key, val), bucket);                                                         \
+    emh_construct_noexcept([&] { new (_pairs + bucket) PairT(value_type(key, val), bucket); });                        \
     _num_filled++
 #else
 #ifdef EMH_PREVET
@@ -101,7 +101,7 @@
 #define EMH_PREVET(p, n) emh_prevet_get(p, n)
 #define EMH_PKV(p, n) p[n]
 #define EMH_NEW(key, val, bucket)                                                                                      \
-    new (_pairs + (bucket)) PairT(key, val, bucket);                                                                   \
+    emh_construct_noexcept([&] { new (_pairs + (bucket)) PairT(key, val, bucket); });                                  \
     _num_filled++;                                                                                                     \
     if ((bucket) < _first)                                                                                             \
     _first = bucket
@@ -558,7 +558,7 @@ public:
             for (size_type bucket = 0; bucket < _num_buckets; bucket++) {
                 auto next_bucket = EMH_BUCKET(opairs, bucket);
                 if (static_cast<int>(next_bucket) >= 0) {
-                    new (_pairs + bucket) PairT(opairs[bucket]);
+                    emh_construct_noexcept([&] { new (_pairs + bucket) PairT(opairs[bucket]); });
                     ++_num_filled;
                 } else {
                     EMH_BUCKET(_pairs, bucket) = next_bucket;
@@ -1491,7 +1491,7 @@ public:
 
             const auto& key = EMH_KEY(old_pairs, src_bucket);
             const auto bucket = find_unique_bucket(key);
-            new (_pairs + bucket) PairT(std::move(old_pairs[src_bucket]));
+            emh_construct_noexcept([&] { new (_pairs + bucket) PairT(std::move(old_pairs[src_bucket])); });
             _num_filled++;
             EMH_BUCKET(_pairs, bucket) = bucket;
             if (need_explicit_dtor())
@@ -1773,7 +1773,7 @@ private:
         const auto new_bucket = find_empty_bucket(next_bucket, 2);
         const auto prev_bucket = find_prev_bucket(kmain, kbucket);
         EMH_BUCKET(_pairs, prev_bucket) = new_bucket;
-        new (_pairs + new_bucket) PairT(std::move(_pairs[kbucket]));
+        emh_construct_noexcept([&] { new (_pairs + new_bucket) PairT(std::move(_pairs[kbucket])); });
         if (new_bucket < _first)
             _first = new_bucket;
         if (next_bucket == kbucket)

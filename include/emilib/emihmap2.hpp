@@ -422,7 +422,7 @@ public:
         } else {
             for (auto it = other.cbegin(); it.bucket() < _num_buckets; ++it) {
                 const auto bucket = it.bucket();
-                new (_pairs + bucket) PairT(*it);
+                emh_construct_noexcept([&] { new (_pairs + bucket) PairT(*it); });
                 _states[bucket] = other._states[bucket];
                 ++_num_filled;
             }
@@ -588,7 +588,7 @@ public:
         const auto bucket = find_or_allocate(key, bempty);
 
         if (bempty) {
-            new (_pairs + bucket) PairT(std::forward<K>(key), std::forward<V>(val));
+            emh_construct_noexcept([&] { new (_pairs + bucket) PairT(std::forward<K>(key), std::forward<V>(val)); });
             _num_filled++;
         }
         return {{this, bucket}, bempty};
@@ -598,7 +598,7 @@ public:
         bool bempty = true;
         const auto bucket = find_or_allocate(value.first, bempty);
         if (bempty) {
-            new (_pairs + bucket) PairT(value);
+            emh_construct_noexcept([&] { new (_pairs + bucket) PairT(value); });
             _num_filled++;
         }
         return {{this, bucket}, bempty};
@@ -608,7 +608,7 @@ public:
         bool bempty = true;
         const auto bucket = find_or_allocate(value.first, bempty);
         if (bempty) {
-            new (_pairs + bucket) PairT(std::move(value));
+            emh_construct_noexcept([&] { new (_pairs + bucket) PairT(std::move(value)); });
             _num_filled++;
         }
         return {{this, bucket}, bempty};
@@ -695,7 +695,7 @@ private:
         const auto bucket = find_empty_slot(main_bucket, main_bucket, 0);
 
         set_states(bucket, key_h2);
-        new (_pairs + bucket) PairT(std::forward<K>(key), std::forward<V>(val));
+        emh_construct_noexcept([&] { new (_pairs + bucket) PairT(std::forward<K>(key), std::forward<V>(val)); });
         _num_filled++;
         return bucket;
     }
@@ -730,7 +730,7 @@ public:
         const auto bucket = find_or_allocate(key, bempty);
 
         if (bempty) {
-            new (_pairs + bucket) PairT(std::forward<K>(key), std::forward<V>(val));
+            emh_construct_noexcept([&] { new (_pairs + bucket) PairT(std::forward<K>(key), std::forward<V>(val)); });
             _num_filled++;
         } else {
             _pairs[bucket].second = std::forward<V>(val);
@@ -745,7 +745,7 @@ public:
         const auto bucket = find_or_allocate(key, bempty);
         /* Check if inserting a new value rather than overwriting an old entry */
         if (bempty) {
-            new (_pairs + bucket) PairT(key, val);
+            emh_construct_noexcept([&] { new (_pairs + bucket) PairT(key, val); });
             _num_filled++;
         } else {
             oldv = _pairs[bucket].second;
@@ -758,7 +758,7 @@ public:
         bool bempty = true;
         const auto bucket = find_or_allocate(key, bempty);
         if (bempty) {
-            new (_pairs + bucket) PairT(key, std::move(ValueT()));
+            emh_construct_noexcept([&] { new (_pairs + bucket) PairT(key, std::move(ValueT())); });
             _num_filled++;
         }
 
@@ -769,7 +769,7 @@ public:
         bool bempty = true;
         const auto bucket = find_or_allocate(key, bempty);
         if (bempty) {
-            new (_pairs + bucket) PairT(std::move(key), std::move(ValueT()));
+            emh_construct_noexcept([&] { new (_pairs + bucket) PairT(std::move(key), std::move(ValueT())); });
             _num_filled++;
         }
 
@@ -994,7 +994,7 @@ public:
             }
 
             set_states(bucket, st.fp);
-            new (_pairs + bucket) PairT(std::move(src_pair));
+            emh_construct_noexcept([&] { new (_pairs + bucket) PairT(std::move(src_pair)); });
             _num_filled++;
             if (need_explicit_dtor())
                 old_pairs[st.src_bucket].~PairT();

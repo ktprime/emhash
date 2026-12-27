@@ -48,7 +48,8 @@
 #define EMH_VAL(p, n) p[n].second
 #define NEXT_BUCKET(p, n) p[n].bucket
 #define EMH_PKV(p, n) p[n]
-#define NEW_KVALUE(key, value, bucket) new (_pairs + bucket) PairT(key, value, bucket, _time_out), _num_filled++
+#define NEW_KVALUE(key, value, bucket)                                                                                 \
+    emh_construct_noexcept([&] { new (_pairs + bucket) PairT(key, value, bucket, _time_out); }), _num_filled++
 
 namespace emlru_time {
 
@@ -315,7 +316,7 @@ public:
             for (uint32_t bucket = 0; bucket < _num_buckets; bucket++) {
                 const auto next_bucket = NEXT_BUCKET(opairs, bucket);
                 if (next_bucket != INACTIVE) {
-                    new (_pairs + bucket) PairT(opairs[bucket]);
+                    emh_construct_noexcept([&] { new (_pairs + bucket) PairT(opairs[bucket]); });
                     ++_num_filled;
                 }
             }
@@ -997,7 +998,7 @@ private:
         const auto new_bucket = find_empty_bucket(next_bucket);
         const auto prev_bucket = find_prev_bucket(main_bucket, bucket);
         NEXT_BUCKET(_pairs, prev_bucket) = new_bucket;
-        new (_pairs + new_bucket) PairT(std::move(_pairs[bucket]));
+        emh_construct_noexcept([&] { new (_pairs + new_bucket) PairT(std::move(_pairs[bucket])); });
         _num_filled++;
         if (next_bucket == bucket)
             NEXT_BUCKET(_pairs, new_bucket) = new_bucket;

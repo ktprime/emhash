@@ -127,6 +127,16 @@
 #endif
 #endif
 
+// No-exception hardening: element construction runs inside a noexcept scope so
+// a throwing constructor terminates the process instead of unwinding through
+// partially updated container metadata. This is not exception handling.
+#ifndef EMH_CONSTRUCT_NOEXCEPT_DEFINED
+#define EMH_CONSTRUCT_NOEXCEPT_DEFINED
+template <typename Fn> EMH_INLINE void emh_construct_noexcept(Fn&& fn) noexcept {
+    fn();
+}
+#endif
+
 // MemorySanitizer: mark freshly allocated / written storage as initialized.
 #ifndef EMH_MSAN_UNPOISON
 #if defined(__has_feature)

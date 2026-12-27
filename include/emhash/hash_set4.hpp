@@ -508,7 +508,7 @@ public:
             for (size_type bucket = 0; bucket < _num_buckets; bucket++) {
                 const auto next_bucket = opairs[bucket].second;
                 if (next_bucket != INACTIVE) {
-                    new (_pairs + bucket) PairT(opairs[bucket]);
+                    emh_construct_noexcept([&] { new (_pairs + bucket) PairT(opairs[bucket]); });
                     ++_num_filled;
                 }
             }
@@ -846,7 +846,7 @@ public:
 
     template <typename T> inline void new_key(const T& key, size_type bucket) {
         if (!is_trivial_key<KeyT>::value)
-            new (_pairs + bucket) PairT(key, bucket);
+            emh_construct_noexcept([&] { new (_pairs + bucket) PairT(key, bucket); });
         else {
             _pairs[bucket].first = key;
             _pairs[bucket].second = bucket;
@@ -857,7 +857,7 @@ public:
 
     template <typename T> inline void new_key(T&& key, size_type bucket) {
         if (!is_trivial_key<KeyT>::value)
-            new (_pairs + bucket) PairT(std::forward<T>(key), bucket);
+            emh_construct_noexcept([&] { new (_pairs + bucket) PairT(std::forward<T>(key), bucket); });
         else {
             _pairs[bucket].first = key;
             _pairs[bucket].second = bucket;
@@ -1158,7 +1158,7 @@ private:
         const auto next_bucket = _pairs[bucket].second;
         const auto new_bucket = find_empty_bucket(next_bucket);
         const auto prev_bucket = find_prev_bucket(main_bucket, bucket);
-        new (_pairs + new_bucket) PairT(std::move(_pairs[bucket]));
+        emh_construct_noexcept([&] { new (_pairs + new_bucket) PairT(std::move(_pairs[bucket])); });
 
         _bitmask[new_bucket / MASK_BIT] &= static_cast<uint8_t>(~static_cast<uint8_t>(1 << (new_bucket % MASK_BIT)));
 

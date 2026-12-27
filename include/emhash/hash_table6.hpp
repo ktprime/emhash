@@ -81,7 +81,7 @@
 #define EMH_EMPTY(p, n) (static_cast<int>(p[n].first) < 0)
 #define EMH_PKV(p, n) p[n].second
 #define EMH_NEW(key, val, bucket, next)                                                                                \
-    new (_pairs + bucket) PairT(next, value_type(key, val)), _num_filled++;                                            \
+    emh_construct_noexcept([&] { new (_pairs + bucket) PairT(next, value_type(key, val)); }), _num_filled++;           \
     EMH_SET(bucket)
 #elif EMH_BUCKET_INDEX == 2
 #define EMH_KEY(p, n) p[n].first.first
@@ -91,7 +91,7 @@
 #define EMH_EMPTY(p, n) (static_cast<int>(p[n].second) < 0)
 #define EMH_PKV(p, n) p[n].first
 #define EMH_NEW(key, val, bucket, next)                                                                                \
-    new (_pairs + bucket) PairT(value_type(key, val), next), _num_filled++;                                            \
+    emh_construct_noexcept([&] { new (_pairs + bucket) PairT(value_type(key, val), next); }), _num_filled++;           \
     EMH_SET(bucket)
 #else
 #define EMH_KEY(p, n) p[n].first
@@ -101,7 +101,7 @@
 #define EMH_EMPTY(p, n) (0 > static_cast<int>(p[(n)].bucket))
 #define EMH_PKV(p, n) p[n]
 #define EMH_NEW(key, val, bucket, next)                                                                                \
-    new (_pairs + (bucket)) PairT(key, val, next), _num_filled++;                                                      \
+    emh_construct_noexcept([&] { new (_pairs + (bucket)) PairT(key, val, next); }), _num_filled++;                     \
     EMH_SET(bucket)
 #endif
 
@@ -645,7 +645,7 @@ public:
             for (size_type bucket = 0; bucket < _num_buckets; bucket++) {
                 const auto next_bucket = EMH_ADDR(opairs, bucket);
                 if (static_cast<int>(next_bucket) >= 0) {
-                    new (_pairs + bucket) PairT(opairs[bucket]);
+                    emh_construct_noexcept([&] { new (_pairs + bucket) PairT(opairs[bucket]); });
                     EMH_SET(bucket);
                     ++_num_filled;
                 } else {
@@ -1628,7 +1628,7 @@ private:
         const auto new_bucket = find_empty_bucket(next_bucket);
         const auto kmain_bucket = hash_main(bucket);
         const auto prev_bucket = find_prev_bucket(kmain_bucket, bucket);
-        new (_pairs + new_bucket) PairT(std::move(_pairs[bucket]));
+        emh_construct_noexcept([&] { new (_pairs + new_bucket) PairT(std::move(_pairs[bucket])); });
         EMH_SET(new_bucket);
         if (next_bucket == bucket)
             EMH_ADDR(_pairs, new_bucket) = new_bucket * 2 + 1;

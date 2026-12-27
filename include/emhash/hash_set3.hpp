@@ -241,11 +241,11 @@ public:
     }
 
     static void construct_key(PairT* pairs, size_type bucket, const KeyT& key) {
-        new (static_cast<void*>(pairs[bucket].first)) KeyT(key);
+        emh_construct_noexcept([&] { new (static_cast<void*>(pairs[bucket].first)) KeyT(key); });
     }
 
     static void construct_key(PairT* pairs, size_type bucket, KeyT&& key) {
-        new (static_cast<void*>(pairs[bucket].first)) KeyT(std::move(key));
+        emh_construct_noexcept([&] { new (static_cast<void*>(pairs[bucket].first)) KeyT(std::move(key)); });
     }
 
     static void destroy_key(PairT* pairs, size_type bucket) { pairs[bucket].key().~KeyT(); }
@@ -253,7 +253,7 @@ public:
     // Start the (trivial) lifetime of every bucket before its metadata is written.
     static void start_bucket_lifetimes(PairT* pairs, size_type count) {
         for (size_type bucket = 0; bucket < count; ++bucket)
-            new (static_cast<void*>(pairs + bucket)) PairT;
+            emh_construct_noexcept([&] { new (static_cast<void*>(pairs + bucket)) PairT; });
     }
 
     void init() {

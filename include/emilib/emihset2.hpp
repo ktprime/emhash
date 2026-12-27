@@ -313,7 +313,7 @@ public:
         } else {
             for (auto it = other.cbegin(); it != other.cend(); ++it) {
                 const auto bucket = it.bucket();
-                new (_keys + bucket) KeyT(*it);
+                emh_construct_noexcept([&] { new (_keys + bucket) KeyT(*it); });
                 _states[bucket] = other._states[bucket];
                 ++_num_filled;
             }
@@ -407,7 +407,7 @@ public:
             return {iterator(this, bucket), false};
         } else {
             _states[bucket] = KEYHASH_MASK(key_hash);
-            new (_keys + bucket) KeyT(key);
+            emh_construct_noexcept([&] { new (_keys + bucket) KeyT(key); });
             _num_filled++;
             return {iterator(this, bucket), true};
         }
@@ -423,7 +423,7 @@ public:
             return {iterator(this, bucket), false};
         } else {
             _states[bucket] = KEYHASH_MASK(key_hash);
-            new (_keys + bucket) KeyT(std::move(key));
+            emh_construct_noexcept([&] { new (_keys + bucket) KeyT(std::move(key)); });
             _num_filled++;
             return {iterator(this, bucket), true};
         }
@@ -466,7 +466,7 @@ public:
         const auto bucket = find_empty_slot(key_hash & _mask, 0);
 
         _states[bucket] = KEYHASH_MASK(key_hash);
-        new (_keys + bucket) KeyT(key);
+        emh_construct_noexcept([&] { new (_keys + bucket) KeyT(key); });
         _num_filled++;
         return bucket;
     }
@@ -478,7 +478,7 @@ public:
         const auto bucket = find_empty_slot(key_hash & _mask, 0);
 
         _states[bucket] = KEYHASH_MASK(key_hash);
-        new (_keys + bucket) KeyT(std::move(key));
+        emh_construct_noexcept([&] { new (_keys + bucket) KeyT(std::move(key)); });
         _num_filled++;
         return bucket;
     }
@@ -494,7 +494,7 @@ public:
 
         } else {
             _states[bucket] = KEYHASH_MASK(key_hash);
-            new (_keys + bucket) KeyT(key);
+            emh_construct_noexcept([&] { new (_keys + bucket) KeyT(key); });
             _num_filled++;
         }
     }
@@ -669,7 +669,7 @@ public:
 #endif
 
                 _states[dst_bucket] = KEYHASH_MASK(key_hash);
-                new (_keys + dst_bucket) KeyT(std::move(src_key));
+                emh_construct_noexcept([&] { new (_keys + dst_bucket) KeyT(std::move(src_key)); });
                 _num_filled += 1;
                 src_key.~KeyT();
             }

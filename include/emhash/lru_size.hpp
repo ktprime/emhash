@@ -55,7 +55,7 @@
 #define NEXT_BUCKET(p, n) p[n].bucket
 #define EMH_PKV(p, n) p[n]
 #define NEW_KVALUE(key, value, bucket)                                                                                 \
-    new (_pairs + bucket) PairT(key, value, bucket);                                                                   \
+    emh_construct_noexcept([&] { new (_pairs + bucket) PairT(key, value, bucket); });                                  \
     _num_filled++;                                                                                                     \
     update_sum_orderid(_pairs[bucket].orderid)
 
@@ -328,7 +328,7 @@ public:
             for (uint32_t bucket = 0; bucket < _num_buckets; bucket++) {
                 const auto next_bucket = NEXT_BUCKET(opairs, bucket);
                 if (next_bucket != INACTIVE) {
-                    new (_pairs + bucket) PairT(opairs[bucket]);
+                    emh_construct_noexcept([&] { new (_pairs + bucket) PairT(opairs[bucket]); });
                     ++_num_filled;
                 }
             }
@@ -882,7 +882,7 @@ public:
 
             const auto& key = EMH_KEY(old_pairs, src_bucket);
             const auto bucket = find_unique_bucket(key);
-            new (_pairs + bucket) PairT(std::move(old_pairs[src_bucket]));
+            emh_construct_noexcept([&] { new (_pairs + bucket) PairT(std::move(old_pairs[src_bucket])); });
             _num_filled++;
             NEXT_BUCKET(_pairs, bucket) = bucket;
             if (is_notrivially())
@@ -1062,7 +1062,7 @@ private:
         const auto prev_bucket = find_prev_bucket(main_bucket, bucket);
         NEXT_BUCKET(_pairs, prev_bucket) = new_bucket;
         update_sum_orderid(_pairs[bucket].orderid); // erase will clear orderid
-        new (_pairs + new_bucket) PairT(std::move(_pairs[bucket]));
+        emh_construct_noexcept([&] { new (_pairs + new_bucket) PairT(std::move(_pairs[bucket])); });
         _num_filled++;
         if (next_bucket == bucket)
             NEXT_BUCKET(_pairs, new_bucket) = new_bucket;

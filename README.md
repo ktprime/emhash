@@ -15,6 +15,7 @@ emhash is a family of high-performance, **header-only** hash table implementatio
 ## Table of Contents
 
 - [Core Features](#core-features)
+- [No Exception Support](#no-exception-support-by-design)
 - [Quick Start](#quick-start)
 - [Version Selection Guide](#version-selection-guide)
 - [Testing](#testing)
@@ -38,6 +39,14 @@ emhash is a family of high-performance, **header-only** hash table implementatio
 - **Compact layout**: Some emhash generations use separate metadata/index and value storage to reduce padding for key/value combinations with different alignment or sizes
   - The exact savings depend on the implementation, allocator and load factor; measure `sizeof(value_type)`, bucket metadata and capacity for your key/value types
 - **Dynamic shrinking**: `shrink_to_fit()` releases unused memory
+
+### No Exception Support (by design)
+The containers **do not support exceptions** — the exception machinery is removed for performance:
+
+- No `try`/`catch`/`throw` anywhere in the headers; they compile cleanly with `-fno-exceptions` (enforced by [scripts/check_no_exceptions.sh](scripts/check_no_exceptions.sh))
+- **No-throw contract**: key/value construction, copy, move and destruction, hashers, equality comparators and allocators must not throw. Throwing from any of them is a contract violation and terminates the process (direct crash via `noexcept`/`std::terminate`); no exception is propagated and no exception-safety guarantee is provided
+- `at()` on a missing key and allocation failures in malloc-based containers crash the process directly (`EMH_CRASH` / `__builtin_trap`) instead of throwing — use `find()` or `try_get()` when a key may be absent
+- There is no rollback of partially constructed/inserted elements when a contract violation occurs
 
 ### Extended Features
 | Feature | Description |
