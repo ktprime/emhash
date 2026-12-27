@@ -1149,3 +1149,55 @@ TEST_CASE_TEMPLATE("iterator init on end covers _bmask=0 branch", Map, imap2<int
     // Iterator still points to end position after init()
     CHECK(it == m.end());
 }
+
+// ============================================================================
+// 21. emhash9-specific: sparse clear and saturated-counter fallback
+//     Migrated from the retired unit/test_emhash9.cpp.
+// ============================================================================
+namespace {
+struct constant_hash {
+    size_t operator()(int) const noexcept { return 0x5bd1e995u; }
+};
+} // namespace
+
+TEST_CASE("emhash9 sparse clear is immediately reusable") {
+    constexpr int N = 20000;
+    emhash9::HashMap<int, int> m;
+    m.reserve(N);
+    for (int i = 0; i < N; ++i)
+        m[i] = i * 3;
+
+    // Keep only a few values in a large index: n * 8 < groups, so clear()
+    // takes the sparse path.  It must be immediately reusable afterwards.
+    for (int i = 8; i < N; ++i)
+        CHECK(m.erase(i) == 1);
+    m.clear();
+    CHECK(m.empty());
+    CHECK(m.begin() == m.end());
+    for (int i = 0; i < N; ++i)
+        m[i] = i * 5;
+    CHECK(m.size() == static_cast<size_t>(N));
+    for (int i = 0; i < N; ++i)
+        CHECK(m.at(i) == i * 5);
+}
+
+TEST_CASE("emhash9 saturated-counter fallback on sparse clear") {
+    constexpr int M = 5000;
+    emhash9::HashMap<int, int, constant_hash> bad;
+    bad.reserve(M);
+    for (int i = 0; i < M; ++i)
+        bad[i] = i;
+    // The last value is far from home, and the home counters are saturated.
+    // Sparse clear must detect that and fall back to a complete index reset.
+    for (int i = 0; i < M - 1; ++i)
+        CHECK(bad.erase(i) == 1);
+    bad.clear();
+    CHECK(bad.empty());
+    for (int i = 0; i < 1000; ++i)
+        bad[i] = i + 1;
+    CHECK(bad.size() == 1000);
+    for (int i = 0; i < 1000; ++i)
+        CHECK(bad.at(i) == i + 1);
+    bad.clear();
+    CHECK(bad.empty());
+}

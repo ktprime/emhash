@@ -40,7 +40,6 @@ UNIT_TESTS=(
     test_emilib_lifecycle
     test_ht8_optimizations
     test_ht8_hetero
-    test_emhash9
     test_lru
     test_emilib1m
 )

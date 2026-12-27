@@ -53,7 +53,6 @@ same file names from `.github/test-list.sh`.
 | `test_emilib_lifecycle.cpp` | emilib object lifecycle and moved-from state |
 | `test_ht8_optimizations.cpp` | `hash_table8` lazy allocation, ADL swap, `EMH_POD_HASH` |
 | `test_ht8_hetero.cpp` | `hash_table8` heterogeneous lookup with `string_view` |
-| `test_emhash9.cpp` | emhash9 group index, dense pairs iteration, swap-erase semantics |
 | `test_lru.cpp` | `lru_size.hpp` / `lru_time.hpp`: CRUD, iteration, copy/move, eviction, TTL |
 
 ---

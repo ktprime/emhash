@@ -309,7 +309,7 @@ Contributions are welcome. Before opening a pull request:
 
 ### Development Conventions
 
-- **API contract**: emhash5-8 and emilib1-4 have their common core surface checked at compile time by [tests/unit/test_api_contract.cpp](tests/unit/test_api_contract.cpp); emhash9 is included in the shared type lists and has its own [test_emhash9.cpp](tests/unit/test_emhash9.cpp). Documented deviations (e.g. only emhash5 has `try_emplace(hint, ...)`) are asserted there too — flipping an assertion requires updating the documentation in the same PR.
+- **API contract**: emhash5-9 and emilib1-4 have their common core surface checked at compile time by [tests/unit/test_api_contract.cpp](tests/unit/test_api_contract.cpp); every implementation is included in the shared type lists of the matrix tests. Documented deviations (e.g. only emhash5 has `try_emplace(hint, ...)`) are asserted there too — flipping an assertion requires updating the documentation in the same PR.
 - **Performance evidence grading**: trust conclusions in this order — allocation counts > instruction counts (e.g. valgrind callgrind) > consistent multi-compiler / multi-scale trends > single-run wall-clock numbers. Single-point ns/op comparisons are not valid regression evidence; measurement noise on typical dev machines can exceed ±10-50%.
 - **Optimization acceptance**: performance changes should include interleaved A/B benchmark data; correctness fixes and simplifications do not require a speedup claim.
 - **Cross-implementation sync**: when changing a shared API or invariant, update all affected implementations (currently emhash5-9 and the supported emilib maps) in the same PR and extend the shared contract/conformance tests where applicable.
