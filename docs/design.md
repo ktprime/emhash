@@ -509,7 +509,7 @@ _erase(bucket):
 | **SIMD group utilization** | 15/16 slots (93.75%) | 16/16 slots (100%) | 15/16 slots (93.75%) | 16/16 slots (100%) |
 | **Early termination** | Per-group probe depth | Per-group offset + EEMPTY check | Group mask + global PSL | Group-level mask |
 | **Erase optimization** | Group-aware EEMPTY/EDELETE | Backward deletion (optional) | Group-aware EEMPTY/EDELETE | Tombstone (no backward shift) |
-| **Load factor** | Fixed 5/6 ≈ 0.833 | Configurable 0.25..0.999 | Configurable 0.25..0.999 | Fixed 0.875 |
+| **Load factor** | Fixed 5/6 ≈ 0.833 (ctor/setter accepted for API parity) | Configurable 0.25..0.999 | Configurable 0.25..0.999 | Fixed 0.875 |
 | **Extra memory** | None | `_offset[]` (~0.125 bytes/bucket) | None | None |
 | **Probing strategy** | Quadratic + jump | Linear / quadratic / jump | Quadratic + jump | Quadratic |
 | **SIMD width** | SSE2 / AVX2 | SSE2 / AVX2 / AVX-512 | SSE2 / AVX2 / AVX-512 | SSE2 / AVX2 |

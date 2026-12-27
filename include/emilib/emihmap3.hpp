@@ -913,6 +913,12 @@ public:
         return true;
     }
 
+    void dump_statics() const {
+        printf("\n3ss load_factor = %.3f max_probe_length = %llu buckets = %llu filled = %llu\n", load_factor(),
+               static_cast<unsigned long long>(_max_probe_length), static_cast<unsigned long long>(_num_buckets),
+               static_cast<unsigned long long>(_num_filled));
+    }
+
     /// Make room for this many elements
     void rehash(uint64_t required_buckets) {
         if (required_buckets < _num_filled)

@@ -96,6 +96,13 @@ EMH_COMPILES(has_raw_bucket_erase, std::declval<M&>()._erase(std::declval<size_t
 EMH_COMPILES(has_insert_two_ints, std::declval<M&>().insert(3, 4));
 // (first, last) range constructor
 EMH_COMPILES(has_range_ctor, M(std::declval<const int*>(), std::declval<const int*>()));
+// load-factor constructors and emilib extension parity (emilib1-3)
+EMH_COMPILES(has_ctor_load_factor, M(std::declval<typename M::size_type>(), 0.8f));
+EMH_COMPILES(has_ctor_load_factor_alloc,
+             M(std::declval<typename M::size_type>(), 0.8f, std::declval<typename M::allocator_type>()));
+EMH_COMPILES(has_min_load_factor, std::declval<const M&>().min_load_factor());
+EMH_COMPILES(has_insert_unique2, std::declval<M&>().insert_unique2(0, 1));
+EMH_COMPILES(has_dump_statics, std::declval<const M&>().dump_statics());
 
 // erase(it) return shape: emhash5-8 return the next iterator; emilib1-4 return void
 template <typename M, typename = void> struct erase_it_returns_iterator : std::false_type {};
@@ -518,6 +525,38 @@ TEST_CASE("API contract: extended deviations (try_set/set_get/try_get/hetero)") 
     // emilib2 set gained the range constructor (emilib3 already had it)
     static_assert(has_range_ctor<iset2<int>>::value && has_range_ctor<iset3<int>>::value,
                   "emilib sets must provide the (first, last) range constructor");
+
+    // emilib1-3 map API parity: load-factor constructors, min_load_factor,
+    // insert_unique2 and dump_statics are available on all three map variants.
+    static_assert(has_ctor_load_factor<imap1<int, int>>::value && has_ctor_load_factor<imap2<int, int>>::value &&
+                      has_ctor_load_factor<imap3<int, int>>::value,
+                  "emilib1-3 maps must accept (n, load_factor) construction");
+    static_assert(has_ctor_load_factor_alloc<imap1<int, int>>::value &&
+                      has_ctor_load_factor_alloc<imap2<int, int>>::value &&
+                      has_ctor_load_factor_alloc<imap3<int, int>>::value,
+                  "emilib1-3 maps must accept (n, load_factor, alloc) construction");
+    static_assert(has_min_load_factor<imap1<int, int>>::value && has_min_load_factor<imap2<int, int>>::value &&
+                      has_min_load_factor<imap3<int, int>>::value,
+                  "emilib1-3 maps must provide min_load_factor()");
+    static_assert(has_insert_unique2<imap1<int, int>>::value && has_insert_unique2<imap2<int, int>>::value &&
+                      has_insert_unique2<imap3<int, int>>::value,
+                  "emilib1-3 maps must provide insert_unique2()");
+    static_assert(has_dump_statics<imap1<int, int>>::value && has_dump_statics<imap2<int, int>>::value &&
+                      has_dump_statics<imap3<int, int>>::value,
+                  "emilib1-3 maps must provide dump_statics()");
+    {
+        imap1<int, int> m1(64, 0.8f);
+        imap2<int, int> m2(64, 0.8f, imap2<int, int>::allocator_type{});
+        imap3<int, int> m3;
+        CHECK(m1.min_load_factor() > 0.0f);
+        CHECK(m1.min_load_factor() < 1.0f);
+        CHECK(m1.insert_unique2(1, 10) < m1.bucket_count());
+        CHECK(m2.insert_unique2(2, 20) < m2.bucket_count());
+        CHECK(m3.insert_unique2(3, 30) < m3.bucket_count());
+        CHECK(m1.at(1) == 10);
+        CHECK(m2.at(2) == 20);
+        CHECK(m3.at(3) == 30);
+    }
     CHECK(true);
 }
 

@@ -5,7 +5,7 @@
 ```cpp
 HashMap();                                    // Default constructor
 HashMap(size_t bucket_count);                 // Specify initial bucket count
-HashMap(size_t bucket_count, float max_load_factor);  // Specify load factor
+HashMap(size_t bucket_count, float max_load_factor);  // Specify load factor (accepted for API parity on emilib1; its load factor is fixed at 5/6)
 HashMap(const HashMap& other);                // Copy constructor
 HashMap(HashMap&& other) noexcept;            // Move constructor
 HashMap(std::initializer_list<value_type> il); // Initializer list
@@ -96,7 +96,7 @@ Define `EMH_NO_NONSTD_API` before including any map header to compile
 emhash5-9 and emilib1-3 against the `std::unordered_map` surface only:
 
 - hidden: `try_get`, `set_get`, `try_set`, `insert_unique`, `insert_unique2`
-  (emilib2/3), `emplace_unique` (emhash5-8), and the legacy precomputed-hash
+  (emilib1-3), `emplace_unique` (emhash5-8), and the legacy precomputed-hash
   overloads — `find(key, hash)` (emhash5-8), `find(hash, key)` (emhash9), plus
   the hash-taking `at`/`contains`/`count` and the three-argument `try_get` on
   emhash5/8.

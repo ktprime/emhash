@@ -34,6 +34,7 @@ EMH_COMPILES(has_set_get, std::declval<M&>().set_get(0, 0));
 EMH_COMPILES(has_set_get_out, std::declval<M&>().set_get(0, 0, std::declval<typename M::mapped_type&>()));
 EMH_COMPILES(has_try_set, std::declval<M&>().try_set(0, 0));
 EMH_COMPILES(has_insert_unique, std::declval<M&>().insert_unique(0, 0));
+EMH_COMPILES(has_insert_unique2, std::declval<M&>().insert_unique2(0, 0));
 EMH_COMPILES(has_emplace_unique, std::declval<M&>().emplace_unique(0, 0));
 EMH_COMPILES(has_find_hash, std::declval<M&>().find(0, std::declval<uint64_t>()));
 EMH_COMPILES(has_at_hash, std::declval<M&>().at(0, std::declval<uint64_t>()));
@@ -66,6 +67,7 @@ template <typename M> void check_contract(const char* name) {
     static_assert(!has_set_get_out<M>::value, "set_get(key, val, old) must be hidden by EMH_NO_NONSTD_API");
     static_assert(!has_try_set<M>::value, "try_set must be hidden by EMH_NO_NONSTD_API");
     static_assert(!has_insert_unique<M>::value, "insert_unique must be hidden by EMH_NO_NONSTD_API");
+    static_assert(!has_insert_unique2<M>::value, "insert_unique2 must be hidden by EMH_NO_NONSTD_API");
     static_assert(!has_emplace_unique<M>::value, "emplace_unique must be hidden by EMH_NO_NONSTD_API");
     static_assert(!has_find_hash<M>::value, "legacy find(key, hash) must be hidden by EMH_NO_NONSTD_API");
     static_assert(!has_at_hash<M>::value, "at(key, hash) must be hidden by EMH_NO_NONSTD_API");

@@ -49,6 +49,16 @@ using HashMap = emilib1m::HashMap<KeyT, ValueT, HashT, EqT, AllocT>;
 
 namespace emilib1 {
 
+#ifndef EMH_DEFAULT_LOAD_FACTOR
+constexpr static float EMH_DEFAULT_LOAD_FACTOR = 5.0f / 6.0f;
+#endif
+#ifndef EMH_MIN_LOAD_FACTOR
+constexpr static float EMH_MIN_LOAD_FACTOR = 0.25f;
+#endif
+#ifndef EMH_MAX_LOAD_FACTOR
+constexpr static float EMH_MAX_LOAD_FACTOR = 5.0f / 6.0f;
+#endif
+
 // The insert chain (emplace -> do_insert -> find_or_allocate) is force-inlined for
 // clang only. clang leaves those calls out of line in this TU shape and loses
 // ~11-14% on a fixed-size erase+insert loop without the hint; gcc already inlines
@@ -311,11 +321,19 @@ public:
 
     // ------------------------------------------------------------------------
 
-    explicit HashMap(size_t n = 4) noexcept { rehash(n); }
+    explicit HashMap(size_t n = 4, float lf = EMH_DEFAULT_LOAD_FACTOR) noexcept {
+        (void)lf; // load factor is fixed at 5/6 in emihmap1; parameter kept for API parity
+        rehash(n);
+    }
 
     explicit HashMap(const AllocT& alloc) noexcept : _alloc(alloc), _state_alloc(alloc) { rehash(4); }
 
     HashMap(size_t n, const AllocT& alloc) noexcept : _alloc(alloc), _state_alloc(alloc) { rehash(n); }
+
+    HashMap(size_t n, float lf, const AllocT& alloc) noexcept : _alloc(alloc), _state_alloc(alloc) {
+        (void)lf; // load factor is fixed at 5/6 in emihmap1; parameter kept for API parity
+        rehash(n);
+    }
 
     HashMap(const HashMap& other)
         : _alloc(PairAllocTraits::select_on_container_copy_construction(other._alloc)),
@@ -459,8 +477,9 @@ public:
         return _num_buckets ? static_cast<float>(_num_filled) / static_cast<float>(bucket_to_slot(_num_buckets)) : 0.0f;
     }
 
-    float max_load_factor() const noexcept { return static_cast<float>(MXLOAD_FACTOR) / (MXLOAD_FACTOR + 1); }
-    void max_load_factor(float) noexcept {}
+    inline constexpr float max_load_factor() const noexcept { return EMH_MAX_LOAD_FACTOR; }
+    inline constexpr float min_load_factor() const noexcept { return EMH_MIN_LOAD_FACTOR; }
+    inline constexpr void max_load_factor(float) noexcept {}
 
     hasher hash_function() const noexcept { return _hasher; }
     key_equal key_eq() const noexcept { return _eq; }
@@ -674,8 +693,9 @@ public:
     }
 
 private:
-    template <typename K, typename V> size_t insert_unique_impl(K&& key, V&& val) noexcept {
-        check_expand_need();
+    template <typename K, typename V> size_t insert_unique_impl(K&& key, V&& val, bool grow = true) noexcept {
+        if (grow)
+            check_expand_need();
 
         size_t main_bucket;
         const auto key_h2 = hash_key2(main_bucket, key);
@@ -698,6 +718,10 @@ public:
     }
 
     size_t insert_unique(const value_type& value) noexcept { return insert_unique_impl(value); }
+
+    template <typename K, typename V> size_t insert_unique2(K&& key, V&& val) noexcept {
+        return insert_unique_impl(std::forward<K>(key), std::forward<V>(val), false);
+    }
 #endif
 
     template <class M> std::pair<iterator, bool> insert_or_assign(const KeyT& key, M&& val) {
@@ -853,7 +877,7 @@ public:
         _num_filled = 0;
     }
 
-    void shrink_to_fit() { rehash(_num_filled + _num_filled / MXLOAD_FACTOR + 1); }
+    void shrink_to_fit() noexcept { rehash(_num_filled + _num_filled / MXLOAD_FACTOR + 1); }
 
     bool reserve(size_t num_elems) noexcept {
         size_t required_buckets = num_elems + num_elems / MXLOAD_FACTOR;
