@@ -574,27 +574,30 @@ public:
 
     HashMap(const HashMap& rhs)
         : _eq(rhs._eq), _alloc(PairAllocTraits::select_on_container_copy_construction(rhs._alloc)) {
-        if (rhs.load_factor() > EMH_MIN_LOAD_FACTOR) {
-            auto* base = alloc_bucket(rhs._num_buckets);
-            _bitmask = reinterpret_cast<bit_type*>(base);
-            _pairs =
-                reinterpret_cast<PairT*>(reinterpret_cast<uint8_t*>(base) + bitmask_aligned_size(rhs._num_buckets));
-            clone(rhs);
-        } else {
-            init(rhs._num_filled + 2, rhs.max_load_factor());
-            for (auto it = rhs.begin(); it != rhs.end(); ++it)
-                static_cast<void>(do_insert_unique(it->first, it->second));
-        }
+        init_empty();
+        copy_from(rhs);
     }
 
-    HashMap(HashMap&& rhs) noexcept : _alloc(std::move(rhs._alloc)) {
-#ifndef EMH_ZERO_MOVE
-        init(4);
-#else
-        _num_buckets = _num_filled = _mask = 0;
-        _pairs = nullptr;
-#endif
-        swap(rhs);
+    HashMap(const HashMap& rhs, const AllocT& alloc) : _eq(rhs._eq), _alloc(PairAlloc(alloc)) {
+        init_empty();
+        copy_from(rhs);
+    }
+
+    HashMap(HashMap&& rhs) noexcept(std::is_nothrow_move_constructible<PairAlloc>::value &&
+                                    std::is_nothrow_move_constructible<HashT>::value &&
+                                    std::is_nothrow_move_constructible<EqT>::value)
+        : _alloc(std::move(rhs._alloc)) {
+        _hasher = std::move(rhs._hasher);
+        _eq = std::move(rhs._eq);
+        _bitmask = rhs._bitmask;
+        _pairs = rhs._pairs;
+        _mask = rhs._mask;
+        _num_buckets = rhs._num_buckets;
+        _num_filled = rhs._num_filled;
+        _mlf = rhs._mlf;
+        rhs._bitmask = nullptr;
+        rhs._pairs = nullptr;
+        rhs._mask = rhs._num_buckets = rhs._num_filled = 0;
     }
 
     HashMap(std::initializer_list<value_type> ilist) {
@@ -610,47 +613,42 @@ public:
     }
 
     HashMap& operator=(const HashMap& rhs) {
-        if (this == &rhs)
-            return *this;
-
-        // The copy constructor gets _eq through its member-init list; copy
-        // assignment must copy it here (clone() only handles the bucket data).
-        _eq = rhs._eq;
-
-        if constexpr (PairAllocTraits::propagate_on_container_copy_assignment::value)
-            _alloc = rhs._alloc;
-
-        if (rhs.load_factor() < EMH_MIN_LOAD_FACTOR) {
-            clear();
-            dealloc_bucket(reinterpret_cast<PairT*>(_bitmask), _num_buckets);
-            _pairs = nullptr;
-            _bitmask = nullptr;
-            _num_buckets = 0;
-            rehash(rhs._num_filled + 2);
-            for (auto it = rhs.begin(); it != rhs.end(); ++it)
-                static_cast<void>(do_insert_unique(it->first, it->second));
-            return *this;
+        if (this != &rhs) {
+            // Copy-and-swap gives the strong exception guarantee: if copying an
+            // element throws, *this keeps its old contents and nothing leaks.
+            if constexpr (PairAllocTraits::propagate_on_container_copy_assignment::value) {
+                HashMap tmp(rhs, rhs.get_allocator());
+                swap(tmp);
+            } else {
+                HashMap tmp(rhs, get_allocator());
+                swap(tmp);
+            }
         }
-
-        if (_num_filled)
-            clearkv();
-
-        if (_num_buckets != rhs._num_buckets) {
-            dealloc_bucket(reinterpret_cast<PairT*>(_bitmask), _num_buckets);
-            auto* base = alloc_bucket(rhs._num_buckets);
-            _bitmask = reinterpret_cast<bit_type*>(base);
-            _pairs =
-                reinterpret_cast<PairT*>(reinterpret_cast<uint8_t*>(base) + bitmask_aligned_size(rhs._num_buckets));
-        }
-
-        clone(rhs);
         return *this;
     }
 
-    HashMap& operator=(HashMap&& rhs) noexcept(PairAllocTraits::propagate_on_container_move_assignment::value ||
-                                               std::is_nothrow_move_assignable<HashT>::value) {
-        if (this != &rhs) {
+    HashMap& operator=(HashMap&& rhs) noexcept(
+        (PairAllocTraits::propagate_on_container_move_assignment::value || PairAllocTraits::is_always_equal::value) &&
+        std::is_nothrow_move_assignable<PairAlloc>::value && std::is_nothrow_move_assignable<HashT>::value &&
+        std::is_nothrow_move_assignable<EqT>::value) {
+        if (this == &rhs)
+            return *this;
+        if constexpr (PairAllocTraits::propagate_on_container_move_assignment::value) {
             swap(rhs);
+            rhs.clear();
+        } else if (_alloc == rhs._alloc) {
+            swap(rhs);
+            rhs.clear();
+        } else {
+            // Unequal non-propagating allocators: move the elements into this
+            // table's own storage, then release the source elements.
+            HashMap tmp(2, rhs.max_load_factor(), get_allocator());
+            tmp._hasher = rhs._hasher;
+            tmp._eq = rhs._eq;
+            tmp.reserve(rhs.size());
+            for (auto it = rhs.begin(); it != rhs.end(); ++it)
+                (void)tmp.do_insert_unique(std::move(it->first), std::move(it->second));
+            swap(tmp);
             rhs.clear();
         }
         return *this;
@@ -683,32 +681,39 @@ public:
 
     void clone(const HashMap& rhs) {
         _hasher = rhs._hasher;
-        // _eq is copied by the callers: copy ctor (copy-construct, so EqT need
-        // not be copy-assignable) and copy assignment (assign).
+        // _eq is copied by the copy constructors (copy-construct, so EqT need
+        // not be copy-assignable).
 
-        _num_filled = rhs._num_filled;
+        _num_filled = 0;
         _mask = rhs._mask;
         _mlf = rhs._mlf;
         _num_buckets = rhs._num_buckets;
 
         auto* opairs = rhs._pairs;
 
-        if (is_trivially_copyable())
+        if (is_trivially_copyable()) {
             memcpy(reinterpret_cast<char*>(_bitmask), reinterpret_cast<char*>(rhs._bitmask), AllocSize(_num_buckets));
-        else {
+            _num_filled = rhs._num_filled;
+        } else {
             // For non-trivially-copyable types, only init bucket field of tail sentinels
             // (memcpy of whole PairT would read uninitialized key — MSan UB).
-            // Then placement-new each filled bucket. Finally copy bitmask bytes.
             const size_type zero_bucket = 0;
             for (size_type i = 0; i < EPACK_SIZE; ++i)
                 std::memcpy(&EMH_BUCKET(_pairs, _num_buckets + i), &zero_bucket, sizeof(zero_bucket));
+
+            const auto mask_byte = (_num_buckets + 7) / 8;
+            memset(_bitmask, static_cast<unsigned char>(0xFF), mask_byte);
+            memset(reinterpret_cast<char*>(_bitmask) + mask_byte, 0, BIT_PACK);
+            if (_num_buckets < 8 * sizeof(_bitmask[0]))
+                _bitmask[0] = static_cast<bit_type>((static_cast<size_t>(1) << _num_buckets) - 1);
+
             for (auto it = rhs.cbegin(); it.bucket() < _num_buckets; ++it) {
                 const auto bucket = it.bucket();
                 new (_pairs + bucket) PairT(opairs[bucket]);
                 EMH_BUCKET(_pairs, bucket) = EMH_BUCKET(opairs, bucket);
+                emh_set(bucket);
+                ++_num_filled;
             }
-            memcpy(reinterpret_cast<char*>(_bitmask), reinterpret_cast<char*>(rhs._bitmask),
-                   (_num_buckets + 7) / 8 + BIT_PACK);
         }
     }
 
@@ -1522,6 +1527,46 @@ public:
     }
 
 private:
+    // Minimal empty state without allocating, used by the copy constructors
+    // before copy_from() populates the table.
+    void init_empty() noexcept {
+        _bitmask = nullptr;
+        _pairs = nullptr;
+        _mask = 0;
+        _num_buckets = 0;
+        _num_filled = 0;
+        _mlf = static_cast<uint32_t>((1 << 28) / EMH_DEFAULT_LOAD_FACTOR);
+    }
+
+    // Copy rhs into *this, which must be in the init_empty() state.
+    // If an element copy throws, destroy only the elements actually
+    // constructed and release the buffer before rethrowing.
+    void copy_from(const HashMap& rhs) {
+        try {
+            _hasher = rhs._hasher;
+            if (rhs.load_factor() > EMH_MIN_LOAD_FACTOR) {
+                auto* base = alloc_bucket(rhs._num_buckets);
+                _bitmask = reinterpret_cast<bit_type*>(base);
+                _pairs = reinterpret_cast<PairT*>(reinterpret_cast<uint8_t*>(base) +
+                                                 bitmask_aligned_size(rhs._num_buckets));
+                clone(rhs);
+            } else {
+                init(rhs._num_filled + 2, rhs.max_load_factor());
+                for (auto it = rhs.begin(); it != rhs.end(); ++it)
+                    static_cast<void>(do_insert_unique(it->first, it->second));
+            }
+        } catch (...) {
+            clearkv();
+            _num_filled = 0;
+            dealloc_bucket(reinterpret_cast<PairT*>(_bitmask), _num_buckets);
+            _bitmask = nullptr;
+            _pairs = nullptr;
+            _mask = 0;
+            _num_buckets = 0;
+            throw;
+        }
+    }
+
     // Can we fit another element?
     inline bool check_expand_need() noexcept { return reserve(_num_filled); }
 
@@ -1597,6 +1642,8 @@ private:
 
     // Find the bucket with this key, or return bucket size
     template <typename K = KeyT> size_type find_filled_hash(const K& key, const size_t key_hash) const {
+        if (_num_buckets == 0)
+            return _num_buckets;
         const auto bucket = size_type(key_hash & _mask);
         if (emh_empty(bucket))
             return _num_buckets;
@@ -1620,6 +1667,8 @@ private:
 
     // Find the bucket with this key, or return bucket size
     template <typename K = KeyT> EMH_INLINE size_type find_filled_bucket(const K& key) const {
+        if (_num_buckets == 0)
+            return _num_buckets;
         const auto bucket = size_type(hash_key(key) & _mask);
         if (emh_empty(bucket))
             return _num_buckets;

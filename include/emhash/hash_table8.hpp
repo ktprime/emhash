@@ -340,22 +340,23 @@ public:
     HashMap(const HashMap& rhs)
         : _eq(rhs._eq), _pair_allocator(PairAllocTraits::select_on_container_copy_construction(rhs._pair_allocator)),
           _index_allocator(IndexAllocTraits::select_on_container_copy_construction(rhs._index_allocator)) {
-        if (rhs.load_factor() > EMH_MIN_LOAD_FACTOR) {
-            _pairs_capacity = rhs._pairs_capacity;
-            _pairs = alloc_bucket(_pairs_capacity);
-            _index = alloc_index(rhs._num_buckets);
-            clone(rhs);
-        } else {
-            init(rhs._num_filled != 0 ? rhs._num_filled + RESERVE_SLOTS : 0, rhs.max_load_factor());
-            for (auto it = rhs.begin(); it != rhs.end(); ++it)
-                (void)insert_unique_impl(it->first, it->second);
-        }
+        init(0);
+        copy_from(rhs);
     }
 
-    HashMap(HashMap&& rhs) noexcept
-        : _pair_allocator(std::move(rhs._pair_allocator)), _index_allocator(std::move(rhs._index_allocator)) {
-        init(0);
-        *this = std::move(rhs);
+    HashMap(HashMap&& rhs) noexcept(std::is_nothrow_move_constructible<PairAlloc>::value &&
+                                    std::is_nothrow_move_constructible<IndexAlloc>::value &&
+                                    std::is_nothrow_move_constructible<HashT>::value &&
+                                    std::is_nothrow_move_constructible<EqT>::value)
+        : _index(rhs._index), _pairs(rhs._pairs), _mask(rhs._mask), _num_buckets(rhs._num_buckets),
+          _num_filled(rhs._num_filled), _last(rhs._last),
+#if EMH_HIGH_LOAD
+          _ehead(rhs._ehead),
+#endif
+          _etail(rhs._etail), _pairs_capacity(rhs._pairs_capacity), _mlf(rhs._mlf),
+          _hasher(std::move(rhs._hasher)), _eq(std::move(rhs._eq)),
+          _pair_allocator(std::move(rhs._pair_allocator)), _index_allocator(std::move(rhs._index_allocator)) {
+        steal_storage_from(rhs);
     }
 
     HashMap(std::initializer_list<value_type> ilist) {
@@ -379,66 +380,69 @@ public:
 
     HashMap(const HashMap& rhs, const allocator_type& alloc)
         : _eq(rhs._eq), _pair_allocator(alloc), _index_allocator(alloc) {
-        if (rhs.load_factor() > EMH_MIN_LOAD_FACTOR) {
-            _pairs_capacity = rhs._pairs_capacity;
-            _pairs = alloc_bucket(_pairs_capacity);
-            _index = alloc_index(rhs._num_buckets);
-            clone(rhs);
-        } else {
-            init(rhs._num_filled != 0 ? rhs._num_filled + RESERVE_SLOTS : 0, rhs.max_load_factor());
-            for (auto it = rhs.begin(); it != rhs.end(); ++it)
-                (void)insert_unique_impl(it->first, it->second);
-        }
+        init(0);
+        copy_from(rhs);
     }
 
-    HashMap(HashMap&& rhs, const allocator_type& alloc) noexcept : _pair_allocator(alloc), _index_allocator(alloc) {
-        init(0);
-        *this = std::move(rhs);
+    HashMap(HashMap&& rhs, const allocator_type& alloc)
+        noexcept(PairAllocTraits::is_always_equal::value && IndexAllocTraits::is_always_equal::value &&
+                 std::is_nothrow_move_constructible<HashT>::value &&
+                 std::is_nothrow_move_constructible<EqT>::value)
+        : _hasher(std::move(rhs._hasher)), _eq(std::move(rhs._eq)), _pair_allocator(alloc), _index_allocator(alloc) {
+        if (_pair_allocator == rhs._pair_allocator && _index_allocator == rhs._index_allocator) {
+            _mlf = rhs._mlf;
+            steal_storage_from(rhs);
+        } else {
+            init(0);
+            _mlf = rhs._mlf;
+            move_elements_from(rhs);
+        }
     }
 
     HashMap& operator=(const HashMap& rhs) {
-        if (this == &rhs)
-            return *this;
-
-        // The copy constructor gets _eq through its member-init list; copy
-        // assignment must copy it here (clone() only handles the bucket data).
-        _eq = rhs._eq;
-
-        if constexpr (PairAllocTraits::propagate_on_container_copy_assignment::value) {
-            _pair_allocator = rhs._pair_allocator;
-            _index_allocator = rhs._index_allocator;
+        if (this != &rhs) {
+            // Copy-and-swap gives the strong exception guarantee: if copying an
+            // element throws, *this keeps its old contents and nothing leaks.
+            if constexpr (PairAllocTraits::propagate_on_container_copy_assignment::value) {
+                HashMap tmp(rhs, rhs.get_allocator());
+                swap(tmp);
+            } else {
+                HashMap tmp(rhs, get_allocator());
+                swap(tmp);
+            }
         }
-
-        if (rhs.load_factor() < EMH_MIN_LOAD_FACTOR) {
-            clear();
-            dealloc_bucket(_pairs, _pairs_capacity);
-            _pairs = nullptr;
-            _pairs_capacity = 0;
-            rehash(rhs._num_filled + RESERVE_SLOTS);
-            for (auto it = rhs.begin(); it != rhs.end(); ++it)
-                (void)insert_unique_impl(it->first, it->second);
-            return *this;
-        }
-
-        clearkv();
-
-        if (_num_buckets != rhs._num_buckets) {
-            dealloc_bucket(_pairs, _pairs_capacity);
-            dealloc_index(_index, _num_buckets);
-            _index = alloc_index(rhs._num_buckets);
-            _pairs_capacity = rhs._pairs_capacity;
-            _pairs = alloc_bucket(_pairs_capacity);
-        }
-
-        clone(rhs);
         return *this;
     }
 
-    HashMap& operator=(HashMap&& rhs) noexcept(PairAllocTraits::propagate_on_container_move_assignment::value ||
-                                               std::is_nothrow_move_assignable<HashT>::value) {
+    HashMap& operator=(HashMap&& rhs) noexcept(
+        (PairAllocTraits::propagate_on_container_move_assignment::value ||
+         (PairAllocTraits::is_always_equal::value && IndexAllocTraits::is_always_equal::value)) &&
+        std::is_nothrow_move_assignable<PairAlloc>::value && std::is_nothrow_move_assignable<IndexAlloc>::value &&
+        std::is_nothrow_move_assignable<HashT>::value && std::is_nothrow_move_assignable<EqT>::value) {
         if (this != &rhs) {
-            swap(rhs);
-            rhs.clear();
+            if constexpr (PairAllocTraits::propagate_on_container_move_assignment::value) {
+                release_all();
+                _pair_allocator = std::move(rhs._pair_allocator);
+                _index_allocator = std::move(rhs._index_allocator);
+                _hasher = std::move(rhs._hasher);
+                _eq = std::move(rhs._eq);
+                _mlf = rhs._mlf;
+                steal_storage_from(rhs);
+            } else if (_pair_allocator == rhs._pair_allocator && _index_allocator == rhs._index_allocator) {
+                release_all();
+                _hasher = std::move(rhs._hasher);
+                _eq = std::move(rhs._eq);
+                _mlf = rhs._mlf;
+                steal_storage_from(rhs);
+            } else {
+                // Unequal non-propagating allocators: storage owned by rhs cannot
+                // be adopted, so move its elements into storage from our allocators.
+                release_all();
+                _hasher = std::move(rhs._hasher);
+                _eq = std::move(rhs._eq);
+                _mlf = rhs._mlf;
+                move_elements_from(rhs);
+            }
         }
         return *this;
     }
@@ -468,10 +472,10 @@ public:
 
     void clone(const HashMap& rhs) {
         _hasher = rhs._hasher;
-        // _eq is copied by the callers: copy ctor (copy-construct, so EqT need
-        // not be copy-assignable) and copy assignment (assign).
+        // _eq is copied by the copy constructors (copy-construct, so EqT need
+        // not be copy-assignable).
         _num_buckets = rhs._num_buckets;
-        _num_filled = rhs._num_filled;
+        _num_filled = 0;
         // _pairs_capacity is NOT overwritten - it was set by caller based on allocation size
         _mlf = rhs._mlf;
         _last = rhs._last;
@@ -486,10 +490,15 @@ public:
                (_num_buckets + EAD) * sizeof(Index));
 
         if (is_trivially_copyable()) {
-            memcpy(reinterpret_cast<char*>(_pairs), reinterpret_cast<char*>(opairs), _num_filled * sizeof(value_type));
+            memcpy(reinterpret_cast<char*>(_pairs), reinterpret_cast<char*>(opairs), rhs._num_filled * sizeof(value_type));
+            _num_filled = rhs._num_filled;
         } else {
-            for (size_type slot = 0; slot < _num_filled; slot++)
+            // Grow _num_filled with each constructed slot so that a throwing
+            // copy leaves only successfully constructed elements counted.
+            for (size_type slot = 0; slot < rhs._num_filled; slot++) {
                 new (_pairs + slot) value_type(opairs[slot]);
+                ++_num_filled;
+            }
         }
     }
 
@@ -2294,6 +2303,109 @@ private:
     }
 
 private:
+    // Destroy elements and release both buffers using the allocators that
+    // allocated them, leaving *this in the allocation-free empty state.
+    void release_all() noexcept {
+        clearkv();
+        dealloc_bucket(_pairs, _pairs_capacity);
+        dealloc_index(_index, _num_buckets);
+        _index = empty_index();
+        _pairs = nullptr;
+        _mask = _num_buckets = _num_filled = 0;
+        _pairs_capacity = 0;
+        _last = 0;
+#if EMH_HIGH_LOAD
+        _ehead = 0;
+#endif
+        _etail = INACTIVE;
+    }
+
+    // Adopt rhs's storage and leave rhs empty (and safe to use) without
+    // touching allocators, hasher or key_equal.
+    void steal_storage_from(HashMap& rhs) noexcept {
+        _index = rhs._index;
+        _pairs = rhs._pairs;
+        _mask = rhs._mask;
+        _num_buckets = rhs._num_buckets;
+        _num_filled = rhs._num_filled;
+        _last = rhs._last;
+#if EMH_HIGH_LOAD
+        _ehead = rhs._ehead;
+#endif
+        _etail = rhs._etail;
+        _pairs_capacity = rhs._pairs_capacity;
+        rhs._index = empty_index();
+        rhs._pairs = nullptr;
+        rhs._mask = rhs._num_buckets = rhs._num_filled = 0;
+        rhs._last = 0;
+#if EMH_HIGH_LOAD
+        rhs._ehead = 0;
+#endif
+        rhs._etail = INACTIVE;
+        rhs._pairs_capacity = 0;
+    }
+
+    // Move rhs's elements into storage allocated with this map's allocators.
+    // Requires *this to be empty with no storage of its own; on success rhs is
+    // released, on failure *this is left empty and the exception is rethrown.
+    void move_elements_from(HashMap& rhs) {
+        try {
+            if (rhs._num_filled != 0) {
+                rehash(rhs._num_filled + RESERVE_SLOTS);
+                for (auto it = rhs.begin(); it != rhs.end(); ++it)
+                    (void)insert_unique_impl(std::move(it->first), std::move(it->second));
+            }
+        } catch (...) {
+            clearkv();
+            dealloc_bucket(_pairs, _pairs_capacity);
+            dealloc_index(_index, _num_buckets);
+            _index = empty_index();
+            _pairs = nullptr;
+            _mask = _num_buckets = _num_filled = 0;
+            _pairs_capacity = 0;
+            _last = 0;
+#if EMH_HIGH_LOAD
+            _ehead = 0;
+#endif
+            _etail = INACTIVE;
+            throw;
+        }
+        rhs.release_all();
+    }
+
+    // Copy rhs into *this, which must be an empty, initialized map.
+    // If an element copy throws, destroy only the elements actually
+    // constructed and release both buffers before rethrowing, so the
+    // copy constructors never leak.
+    void copy_from(const HashMap& rhs) {
+        try {
+            _hasher = rhs._hasher;
+            if (rhs.load_factor() > EMH_MIN_LOAD_FACTOR) {
+                _pairs_capacity = rhs._pairs_capacity;
+                _pairs = alloc_bucket(_pairs_capacity);
+                _index = alloc_index(rhs._num_buckets);
+                _num_buckets = rhs._num_buckets;
+                clone(rhs);
+            } else {
+                max_load_factor(rhs.max_load_factor());
+                if (rhs._num_filled != 0)
+                    rehash(rhs._num_filled + RESERVE_SLOTS);
+                for (auto it = rhs.begin(); it != rhs.end(); ++it)
+                    (void)insert_unique_impl(it->first, it->second);
+            }
+        } catch (...) {
+            clearkv();
+            _num_filled = 0;
+            dealloc_bucket(_pairs, _pairs_capacity);
+            dealloc_index(_index, _num_buckets);
+            _pairs = nullptr;
+            _index = nullptr;
+            _pairs_capacity = 0;
+            _num_buckets = 0;
+            throw;
+        }
+    }
+
     Index* _index;
     value_type* _pairs;
 

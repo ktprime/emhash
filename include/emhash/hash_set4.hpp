@@ -299,6 +299,93 @@ public:
         return static_cast<size_type>((total_bytes + sizeof(PairT) - 1) / sizeof(PairT));
     }
 
+    // Minimal empty state without allocating, used by the copy constructors
+    // before copy_from() populates the table.
+    void init_empty() noexcept {
+        _num_buckets = 0;
+        _mask = 0;
+        _pairs = nullptr;
+        _bitmask = nullptr;
+        _num_filled = 0;
+        _last = 0;
+        _mlf = static_cast<uint32_t>((1 << 27) / 0.95f);
+    }
+
+    // Destroy keys and release the buffer using the allocator that allocated it.
+    void release_all() noexcept {
+        if (need_explicit_dtor())
+            clearkv();
+        dealloc_bucket(_pairs, _num_buckets);
+        _pairs = nullptr;
+        _bitmask = nullptr;
+        _num_buckets = 0;
+        _mask = 0;
+        _last = 0;
+        _num_filled = 0;
+    }
+
+    // Adopt other's storage and leave other empty without touching allocator,
+    // hasher or key_equal.
+    void steal_storage_from(HashSet& other) noexcept {
+        _pairs = other._pairs;
+        _bitmask = other._bitmask;
+        _num_buckets = other._num_buckets;
+        _mask = other._mask;
+        _last = other._last;
+        _num_filled = other._num_filled;
+        other._pairs = nullptr;
+        other._bitmask = nullptr;
+        other._num_buckets = 0;
+        other._mask = 0;
+        other._last = 0;
+        other._num_filled = 0;
+    }
+
+    // Move other's keys into storage allocated with this set's allocator.
+    // Requires *this to be empty with no storage; on success other is released,
+    // on failure *this is left empty and the exception is rethrown.
+    void move_elements_from(HashSet& other) {
+        try {
+            if (other._num_filled != 0) {
+                reserve(other._num_filled);
+                for (auto it = other.begin(); it != other.end(); ++it)
+                    (void)insert_unique(std::move(*it));
+            }
+        } catch (...) {
+            if (need_explicit_dtor())
+                clearkv();
+            dealloc_bucket(_pairs, _num_buckets);
+            _pairs = nullptr;
+            _bitmask = nullptr;
+            _num_buckets = 0;
+            _mask = 0;
+            _last = 0;
+            _num_filled = 0;
+            throw;
+        }
+        other.release_all();
+    }
+
+    // Copy other into *this, which must be in the init_empty() state.
+    // If a key copy throws, destroy only the keys actually constructed and
+    // release the buffer before rethrowing.
+    void copy_from(const HashSet& other) {
+        try {
+            _pairs = alloc_bucket(other._num_buckets);
+            _num_buckets = other._num_buckets;
+            clone(other);
+        } catch (...) {
+            if (need_explicit_dtor())
+                clearkv();
+            _num_filled = 0;
+            dealloc_bucket(_pairs, _num_buckets);
+            _pairs = nullptr;
+            _bitmask = nullptr;
+            _num_buckets = 0;
+            throw;
+        }
+    }
+
     PairT* alloc_bucket(size_type num_buckets) { return PairAllocTraits::allocate(_alloc, alloc_count(num_buckets)); }
 
     void dealloc_bucket(PairT* pairs, size_type num_buckets) {
@@ -326,34 +413,39 @@ public:
         init(bucket, load_factor);
     }
 
-    HashSet(const HashSet& other) : _alloc(PairAllocTraits::select_on_container_copy_construction(other._alloc)) {
-        _pairs = alloc_bucket(other._num_buckets);
-        clone(other);
+    HashSet(const HashSet& other)
+        : _hasher(other._hasher), _eq(other._eq),
+          _alloc(PairAllocTraits::select_on_container_copy_construction(other._alloc)) {
+        init_empty();
+        copy_from(other);
     }
 
-    HashSet(const HashSet& other, const allocator_type& alloc) : _alloc(alloc) {
-        _pairs = alloc_bucket(other._num_buckets);
-        clone(other);
+    HashSet(const HashSet& other, const allocator_type& alloc)
+        : _hasher(other._hasher), _eq(other._eq), _alloc(alloc) {
+        init_empty();
+        copy_from(other);
     }
 
-    HashSet(HashSet&& other) : _alloc(std::move(other._alloc)) {
-#ifdef EMH_MOVE_EMPTY
-        _pairs = nullptr;
-        _num_buckets = _num_filled = 0;
-#else
-        init(4, 0.95f);
-#endif
-        swap(other);
+    HashSet(HashSet&& other) noexcept(std::is_nothrow_move_constructible<PairAlloc>::value &&
+                                      std::is_nothrow_move_constructible<HashT>::value &&
+                                      std::is_nothrow_move_constructible<EqT>::value)
+        : _hasher(std::move(other._hasher)), _eq(std::move(other._eq)), _alloc(std::move(other._alloc)) {
+        _mlf = other._mlf;
+        steal_storage_from(other);
     }
 
-    HashSet(HashSet&& other, const allocator_type& alloc) : _alloc(alloc) {
-#ifdef EMH_MOVE_EMPTY
-        _pairs = nullptr;
-        _num_buckets = _num_filled = 0;
-#else
-        init(4, 0.95f);
-#endif
-        swap(other);
+    HashSet(HashSet&& other, const allocator_type& alloc)
+        noexcept(PairAllocTraits::is_always_equal::value && std::is_nothrow_move_constructible<HashT>::value &&
+                 std::is_nothrow_move_constructible<EqT>::value)
+        : _hasher(std::move(other._hasher)), _eq(std::move(other._eq)), _alloc(alloc) {
+        if (_alloc == other._alloc) {
+            _mlf = other._mlf;
+            steal_storage_from(other);
+        } else {
+            init_empty();
+            _mlf = other._mlf;
+            move_elements_from(other);
+        }
     }
 
     HashSet(std::initializer_list<value_type> il, size_t n = 8) {
@@ -364,31 +456,47 @@ public:
     }
 
     HashSet& operator=(const HashSet& other) {
-        if (this == &other)
-            return *this;
-        //            htype(other).swap(*this);
-
-        if (!is_trivial_key<KeyT>::value)
-            clearkv();
-
-        if (_num_buckets != other._num_buckets) {
-            dealloc_bucket(_pairs, _num_buckets);
-            if constexpr (PairAllocTraits::propagate_on_container_copy_assignment::value)
-                _alloc = other._alloc;
-            _pairs = alloc_bucket(other._num_buckets);
-        } else {
-            if constexpr (PairAllocTraits::propagate_on_container_copy_assignment::value)
-                _alloc = other._alloc;
+        if (this != &other) {
+            // Copy-and-swap gives the strong exception guarantee: if copying a
+            // key throws, *this keeps its old contents and nothing leaks.
+            if constexpr (PairAllocTraits::propagate_on_container_copy_assignment::value) {
+                HashSet tmp(other, other.get_allocator());
+                swap(tmp);
+            } else {
+                HashSet tmp(other, get_allocator());
+                swap(tmp);
+            }
         }
-
-        clone(other);
         return *this;
     }
 
-    HashSet& operator=(HashSet&& other) {
+    HashSet& operator=(HashSet&& other) noexcept(
+        (PairAllocTraits::propagate_on_container_move_assignment::value || PairAllocTraits::is_always_equal::value) &&
+        std::is_nothrow_move_assignable<PairAlloc>::value && std::is_nothrow_move_assignable<HashT>::value &&
+        std::is_nothrow_move_assignable<EqT>::value) {
         if (this != &other) {
-            swap(other);
-            other.clear();
+            if constexpr (PairAllocTraits::propagate_on_container_move_assignment::value) {
+                release_all();
+                _alloc = std::move(other._alloc);
+                _hasher = std::move(other._hasher);
+                _eq = std::move(other._eq);
+                _mlf = other._mlf;
+                steal_storage_from(other);
+            } else if (_alloc == other._alloc) {
+                release_all();
+                _hasher = std::move(other._hasher);
+                _eq = std::move(other._eq);
+                _mlf = other._mlf;
+                steal_storage_from(other);
+            } else {
+                // Unequal non-propagating allocators: storage owned by other cannot
+                // be adopted, so move its keys into storage from our allocator.
+                release_all();
+                _hasher = std::move(other._hasher);
+                _eq = std::move(other._eq);
+                _mlf = other._mlf;
+                move_elements_from(other);
+            }
         }
         return *this;
     }
@@ -402,9 +510,10 @@ public:
 
     void clone(const HashSet& other) {
         _hasher = other._hasher;
-        //        _eq          = other._eq;
+        // _eq is copied by the copy constructors (copy-construct, so EqT need
+        // not be copy-assignable).
         _num_buckets = other._num_buckets;
-        _num_filled = other._num_filled;
+        _num_filled = 0;
         _mask = other._mask;
         _mlf = other._mlf;
         _last = other._last;
@@ -412,25 +521,26 @@ public:
                                                                             reinterpret_cast<uint8_t*>(other._pairs)));
         auto opairs = other._pairs;
 
-#if __cplusplus >= 201402L || _MSC_VER > 1600 || __clang__
-        if (std::is_trivially_copyable<KeyT>::value)
-#else
-        if (std::is_trivially_copyable<KeyT>::value)
-#endif
-            memcpy(static_cast<void*>(_pairs), opairs, _num_buckets * sizeof(PairT));
-        else {
-            for (size_type bucket = 0; bucket < _num_buckets; bucket++) {
-                auto next_bucket = _pairs[bucket].second = opairs[bucket].second;
-                if (next_bucket != INACTIVE)
-                    new (_pairs + bucket) PairT(opairs[bucket]);
-            }
-        }
-        // For non-trivially-copyable types, only copy bucket field (.second) of tail
-        // sentinels and bitmask separately (memcpy of whole PairT reads uninitialized key).
         if (std::is_trivially_copyable<KeyT>::value) {
+            memcpy(static_cast<void*>(_pairs), opairs, _num_buckets * sizeof(PairT));
+            // For trivially-copyable types, copy tail sentinels and bitmask too.
             memcpy(static_cast<void*>(_pairs + _num_buckets), opairs + _num_buckets,
                    2 * sizeof(PairT) + _num_buckets / 8 + sizeof(size_t));
+            _num_filled = other._num_filled;
         } else {
+            // Mark every bucket empty first so a throwing key copy never leaves
+            // a slot marked occupied.
+            for (size_type bucket = 0; bucket < _num_buckets; bucket++)
+                _pairs[bucket].second = INACTIVE;
+            for (size_type bucket = 0; bucket < _num_buckets; bucket++) {
+                const auto next_bucket = opairs[bucket].second;
+                if (next_bucket != INACTIVE) {
+                    new (_pairs + bucket) PairT(opairs[bucket]);
+                    ++_num_filled;
+                }
+            }
+            // For non-trivially-copyable types, only copy bucket field (.second) of tail
+            // sentinels and bitmask separately (memcpy of whole PairT reads uninitialized key).
             _pairs[_num_buckets].second = opairs[_num_buckets].second;
             _pairs[_num_buckets + 1].second = opairs[_num_buckets + 1].second;
             memcpy(_bitmask, other._bitmask, _num_buckets / 8 + sizeof(size_t));
@@ -883,7 +993,7 @@ public:
     void clear() {
         if (need_explicit_dtor())
             clearkv();
-        else {
+        else if (_num_buckets > 0) {
             memset(static_cast<void*>(_pairs), static_cast<int>(INACTIVE), sizeof(_pairs[0]) * _num_buckets);
             memset(_bitmask, static_cast<int>(INACTIVE), _num_buckets / 8);
         }
@@ -1042,6 +1152,8 @@ private:
 
     // Find the bucket with this key, or return bucket size
     size_type find_filled_bucket(const KeyT& key) const {
+        if (_num_buckets == 0)
+            return _num_buckets;
         const auto bucket = hash_bucket(key) & _mask;
         auto next_bucket = _pairs[bucket].second;
         const auto& bucket_key = _pairs[bucket].first;

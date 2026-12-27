@@ -237,6 +237,14 @@ public:
         friend class HashSet;
     };
 
+    // Shared, never-written index for a table with no storage of its own:
+    // every entry reads as an empty bucket, so lookups early-out without
+    // touching _pairs and the moved-from / bucket==0 state stays allocation-free.
+    static Index* empty_index() noexcept {
+        static Index s_empty_index[4] = {{INACTIVE, 0}, {INACTIVE, 0}, {INACTIVE, 0}, {INACTIVE, 0}};
+        return s_empty_index;
+    }
+
     void init(size_type bucket, float mlf = EMH_DEFAULT_LOAD_FACTOR) {
         _pairs = nullptr;
         _index = nullptr;
@@ -245,30 +253,40 @@ public:
         _pairs_capacity = 0;
         _mlf = static_cast<uint32_t>((1 << 27) / EMH_DEFAULT_LOAD_FACTOR);
         max_load_factor(mlf);
+        if (bucket == 0) {
+            _index = empty_index();
+            _last = 0;
+            _etail = INACTIVE;
+#if EMH_HIGH_LOAD
+            _ehead = 0;
+#endif
+            return;
+        }
         rehash(bucket);
     }
 
     explicit HashSet(size_type bucket = 2, float mlf = EMH_DEFAULT_LOAD_FACTOR) { init(bucket, mlf); }
 
     HashSet(const HashSet& rhs)
-        : _pair_allocator(PairAllocTraits::select_on_container_copy_construction(rhs._pair_allocator)),
+        : _eq(rhs._eq), _pair_allocator(PairAllocTraits::select_on_container_copy_construction(rhs._pair_allocator)),
           _index_allocator(IndexAllocTraits::select_on_container_copy_construction(rhs._index_allocator)) {
-        if (rhs.load_factor() > EMH_MIN_LOAD_FACTOR) {
-            _pairs_capacity = rhs._pairs_capacity;
-            _pairs = alloc_bucket(_pairs_capacity);
-            _index = alloc_index(rhs._num_buckets);
-            clone(rhs);
-        } else {
-            init(rhs._num_filled + RESERVE_SLOTS, rhs.max_load_factor());
-            for (auto it = rhs.begin(); it != rhs.end(); ++it)
-                insert_unique(*it);
-        }
+        init_empty();
+        copy_from(rhs);
     }
 
-    HashSet(HashSet&& rhs) noexcept
-        : _pair_allocator(std::move(rhs._pair_allocator)), _index_allocator(std::move(rhs._index_allocator)) {
-        init(0);
-        *this = std::move(rhs);
+    HashSet(HashSet&& rhs) noexcept(std::is_nothrow_move_constructible<PairAlloc>::value &&
+                                    std::is_nothrow_move_constructible<IndexAlloc>::value &&
+                                    std::is_nothrow_move_constructible<HashT>::value &&
+                                    std::is_nothrow_move_constructible<EqT>::value)
+        : _index(rhs._index), _pairs(rhs._pairs), _mask(rhs._mask), _num_buckets(rhs._num_buckets),
+          _num_filled(rhs._num_filled), _last(rhs._last),
+#if EMH_HIGH_LOAD
+          _ehead(rhs._ehead),
+#endif
+          _etail(rhs._etail), _pairs_capacity(rhs._pairs_capacity), _mlf(rhs._mlf),
+          _hasher(std::move(rhs._hasher)), _eq(std::move(rhs._eq)),
+          _pair_allocator(std::move(rhs._pair_allocator)), _index_allocator(std::move(rhs._index_allocator)) {
+        steal_storage_from(rhs);
     }
 
     HashSet(std::initializer_list<value_type> ilist) {
@@ -290,63 +308,69 @@ public:
         init(bucket, mlf);
     }
 
-    HashSet(const HashSet& rhs, const allocator_type& alloc) : _pair_allocator(alloc), _index_allocator(alloc) {
-        if (rhs.load_factor() > EMH_MIN_LOAD_FACTOR) {
-            _pairs_capacity = rhs._pairs_capacity;
-            _pairs = alloc_bucket(_pairs_capacity);
-            _index = alloc_index(rhs._num_buckets);
-            clone(rhs);
-        } else {
-            init(rhs._num_filled + RESERVE_SLOTS, rhs.max_load_factor());
-            for (auto it = rhs.begin(); it != rhs.end(); ++it)
-                insert_unique(*it);
-        }
+    HashSet(const HashSet& rhs, const allocator_type& alloc)
+        : _eq(rhs._eq), _pair_allocator(alloc), _index_allocator(alloc) {
+        init_empty();
+        copy_from(rhs);
     }
 
-    HashSet(HashSet&& rhs, const allocator_type& alloc) noexcept : _pair_allocator(alloc), _index_allocator(alloc) {
-        init(0);
-        *this = std::move(rhs);
+    HashSet(HashSet&& rhs, const allocator_type& alloc)
+        noexcept(PairAllocTraits::is_always_equal::value && IndexAllocTraits::is_always_equal::value &&
+                 std::is_nothrow_move_constructible<HashT>::value &&
+                 std::is_nothrow_move_constructible<EqT>::value)
+        : _hasher(std::move(rhs._hasher)), _eq(std::move(rhs._eq)), _pair_allocator(alloc), _index_allocator(alloc) {
+        if (_pair_allocator == rhs._pair_allocator && _index_allocator == rhs._index_allocator) {
+            _mlf = rhs._mlf;
+            steal_storage_from(rhs);
+        } else {
+            init(0);
+            _mlf = rhs._mlf;
+            move_elements_from(rhs);
+        }
     }
 
     HashSet& operator=(const HashSet& rhs) {
-        if (this == &rhs)
-            return *this;
-
-        if constexpr (PairAllocTraits::propagate_on_container_copy_assignment::value) {
-            _pair_allocator = rhs._pair_allocator;
-            _index_allocator = rhs._index_allocator;
+        if (this != &rhs) {
+            if constexpr (PairAllocTraits::propagate_on_container_copy_assignment::value) {
+                HashSet tmp(rhs, rhs.get_allocator());
+                swap(tmp);
+            } else {
+                HashSet tmp(rhs, get_allocator());
+                swap(tmp);
+            }
         }
-
-        if (rhs.load_factor() < EMH_MIN_LOAD_FACTOR) {
-            clear();
-            dealloc_bucket(_pairs, _pairs_capacity);
-            _pairs = nullptr;
-            _pairs_capacity = 0;
-            rehash(rhs._num_filled + RESERVE_SLOTS);
-            for (auto it = rhs.begin(); it != rhs.end(); ++it)
-                insert_unique(*it);
-            return *this;
-        }
-
-        clearkv();
-
-        if (_num_buckets != rhs._num_buckets) {
-            dealloc_bucket(_pairs, _pairs_capacity);
-            dealloc_index(_index, _num_buckets);
-            _index = alloc_index(rhs._num_buckets);
-            _pairs_capacity = rhs._pairs_capacity;
-            _pairs = alloc_bucket(_pairs_capacity);
-        }
-
-        clone(rhs);
         return *this;
     }
 
-    HashSet& operator=(HashSet&& rhs) noexcept(PairAllocTraits::propagate_on_container_move_assignment::value ||
-                                               std::is_nothrow_move_assignable<HashT>::value) {
+    HashSet& operator=(HashSet&& rhs) noexcept(
+        (PairAllocTraits::propagate_on_container_move_assignment::value ||
+         (PairAllocTraits::is_always_equal::value && IndexAllocTraits::is_always_equal::value)) &&
+        std::is_nothrow_move_assignable<PairAlloc>::value && std::is_nothrow_move_assignable<IndexAlloc>::value &&
+        std::is_nothrow_move_assignable<HashT>::value && std::is_nothrow_move_assignable<EqT>::value) {
         if (this != &rhs) {
-            swap(rhs);
-            rhs.clear();
+            if constexpr (PairAllocTraits::propagate_on_container_move_assignment::value) {
+                release_all();
+                _pair_allocator = std::move(rhs._pair_allocator);
+                _index_allocator = std::move(rhs._index_allocator);
+                _hasher = std::move(rhs._hasher);
+                _eq = std::move(rhs._eq);
+                _mlf = rhs._mlf;
+                steal_storage_from(rhs);
+            } else if (_pair_allocator == rhs._pair_allocator && _index_allocator == rhs._index_allocator) {
+                release_all();
+                _hasher = std::move(rhs._hasher);
+                _eq = std::move(rhs._eq);
+                _mlf = rhs._mlf;
+                steal_storage_from(rhs);
+            } else {
+                // Unequal non-propagating allocators: storage owned by rhs cannot
+                // be adopted, so move its elements into storage from our allocators.
+                release_all();
+                _hasher = std::move(rhs._hasher);
+                _eq = std::move(rhs._eq);
+                _mlf = rhs._mlf;
+                move_elements_from(rhs);
+            }
         }
         return *this;
     }
@@ -376,9 +400,10 @@ public:
 
     void clone(const HashSet& rhs) {
         _hasher = rhs._hasher;
-        //        _eq          = rhs._eq;
+        // _eq is copied by the copy constructors (copy-construct, so EqT need
+        // not be copy-assignable).
         _num_buckets = rhs._num_buckets;
-        _num_filled = rhs._num_filled;
+        _num_filled = 0;
         // _pairs_capacity is NOT overwritten - it was set by caller based on allocation size
         _mlf = rhs._mlf;
         _last = rhs._last;
@@ -393,10 +418,15 @@ public:
                (_num_buckets + EAD) * sizeof(Index));
 
         if (is_trivially_copyable()) {
-            memcpy(reinterpret_cast<char*>(_pairs), reinterpret_cast<char*>(opairs), _num_filled * sizeof(value_type));
+            memcpy(reinterpret_cast<char*>(_pairs), reinterpret_cast<char*>(opairs), rhs._num_filled * sizeof(value_type));
+            _num_filled = rhs._num_filled;
         } else {
-            for (size_type slot = 0; slot < _num_filled; slot++)
+            // Grow _num_filled with each constructed slot so that a throwing
+            // copy leaves only successfully constructed elements counted.
+            for (size_type slot = 0; slot < rhs._num_filled; slot++) {
                 new (_pairs + slot) value_type(opairs[slot]);
+                ++_num_filled;
+            }
         }
     }
 
@@ -944,7 +974,7 @@ public:
     }
 
     void dealloc_index(Index* ptr, size_type num_buckets) {
-        if (ptr)
+        if (ptr && ptr != empty_index())
             IndexAllocTraits::deallocate(_index_allocator, ptr, num_buckets + EAD);
     }
 
@@ -1074,6 +1104,124 @@ public:
     }
 
 private:
+    // Minimal empty state without allocating, used by the copy constructors
+    // before copy_from() populates the table.
+    void init_empty() {
+        _pairs = nullptr;
+        _index = empty_index();
+        _mask = _num_buckets = 0;
+        _num_filled = 0;
+        _pairs_capacity = 0;
+        _mlf = static_cast<uint32_t>((1 << 27) / EMH_DEFAULT_LOAD_FACTOR);
+        _last = 0;
+#if EMH_HIGH_LOAD
+        _ehead = 0;
+#endif
+        _etail = INACTIVE;
+    }
+
+    // Destroy elements and release both buffers using the allocators that
+    // allocated them, leaving *this in the allocation-free empty state.
+    void release_all() noexcept {
+        clearkv();
+        dealloc_bucket(_pairs, _pairs_capacity);
+        dealloc_index(_index, _num_buckets);
+        _index = empty_index();
+        _pairs = nullptr;
+        _mask = _num_buckets = _num_filled = 0;
+        _pairs_capacity = 0;
+        _last = 0;
+#if EMH_HIGH_LOAD
+        _ehead = 0;
+#endif
+        _etail = INACTIVE;
+    }
+
+    // Adopt rhs's storage and leave rhs empty (and safe to use) without
+    // touching allocators, hasher or key_equal.
+    void steal_storage_from(HashSet& rhs) noexcept {
+        _index = rhs._index;
+        _pairs = rhs._pairs;
+        _mask = rhs._mask;
+        _num_buckets = rhs._num_buckets;
+        _num_filled = rhs._num_filled;
+        _last = rhs._last;
+#if EMH_HIGH_LOAD
+        _ehead = rhs._ehead;
+#endif
+        _etail = rhs._etail;
+        _pairs_capacity = rhs._pairs_capacity;
+        rhs._index = empty_index();
+        rhs._pairs = nullptr;
+        rhs._mask = rhs._num_buckets = rhs._num_filled = 0;
+        rhs._last = 0;
+#if EMH_HIGH_LOAD
+        rhs._ehead = 0;
+#endif
+        rhs._etail = INACTIVE;
+        rhs._pairs_capacity = 0;
+    }
+
+    // Move rhs's elements into storage allocated with this set's allocators.
+    // Requires *this to be empty with no storage of its own; on success rhs is
+    // released, on failure *this is left empty and the exception is rethrown.
+    void move_elements_from(HashSet& rhs) {
+        try {
+            if (rhs._num_filled != 0) {
+                rehash(rhs._num_filled + RESERVE_SLOTS);
+                for (auto it = rhs.begin(); it != rhs.end(); ++it)
+                    (void)insert_unique(std::move(*it));
+            }
+        } catch (...) {
+            clearkv();
+            dealloc_bucket(_pairs, _pairs_capacity);
+            dealloc_index(_index, _num_buckets);
+            _index = empty_index();
+            _pairs = nullptr;
+            _mask = _num_buckets = _num_filled = 0;
+            _pairs_capacity = 0;
+            _last = 0;
+#if EMH_HIGH_LOAD
+            _ehead = 0;
+#endif
+            _etail = INACTIVE;
+            throw;
+        }
+        rhs.release_all();
+    }
+
+    // Copy rhs into *this, which must be in the init_empty() state.
+    // If an element copy throws, destroy only the elements actually
+    // constructed and release both buffers before rethrowing.
+    void copy_from(const HashSet& rhs) {
+        try {
+            _hasher = rhs._hasher;
+            if (rhs.load_factor() > EMH_MIN_LOAD_FACTOR) {
+                _pairs_capacity = rhs._pairs_capacity;
+                _pairs = alloc_bucket(_pairs_capacity);
+                _num_buckets = rhs._num_buckets;
+                _index = alloc_index(_num_buckets);
+                clone(rhs);
+            } else {
+                max_load_factor(rhs.max_load_factor());
+                if (rhs._num_filled != 0)
+                    rehash(rhs._num_filled + RESERVE_SLOTS);
+                for (auto it = rhs.begin(); it != rhs.end(); ++it)
+                    (void)insert_unique(*it);
+            }
+        } catch (...) {
+            clearkv();
+            _num_filled = 0;
+            dealloc_bucket(_pairs, _pairs_capacity);
+            dealloc_index(_index, _num_buckets);
+            _pairs = nullptr;
+            _index = nullptr;
+            _pairs_capacity = 0;
+            _num_buckets = 0;
+            throw;
+        }
+    }
+
     // Can we fit another element?
     bool check_expand_need() noexcept { return reserve(_num_filled, false); }
 

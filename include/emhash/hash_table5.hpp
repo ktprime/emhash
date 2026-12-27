@@ -389,19 +389,42 @@ public:
 
     HashMap(const HashMap& rhs)
         : _eq(rhs._eq), _alloc(PairAllocTraits::select_on_container_copy_construction(rhs._alloc)) {
-        if (rhs.load_factor() > EMH_MIN_LOAD_FACTOR) {
-            _pairs = alloc_bucket(rhs._num_buckets);
-            clone(rhs);
-        } else {
-            init(rhs._num_filled + 2, rhs.max_load_factor());
-            for (auto it = rhs.begin(); it != rhs.end(); ++it)
-                (void)insert_unique_impl(it->first, it->second);
-        }
+        init_empty();
+        copy_from(rhs);
     }
 
-    HashMap(HashMap&& rhs) noexcept : _alloc(std::move(rhs._alloc)) {
-        init(0);
-        *this = std::move(rhs);
+    HashMap(const HashMap& rhs, const AllocT& alloc) : _eq(rhs._eq), _alloc(PairAlloc(alloc)) {
+        init_empty();
+        copy_from(rhs);
+    }
+
+    HashMap(HashMap&& rhs) noexcept(std::is_nothrow_move_constructible<PairAlloc>::value &&
+                                    std::is_nothrow_move_constructible<HashT>::value &&
+                                    std::is_nothrow_move_constructible<EqT>::value)
+        : _alloc(std::move(rhs._alloc)) {
+#if EMH_SMALL_SIZE
+        if (rhs._pairs == reinterpret_cast<PairT*>(rhs._small)) {
+            init(0);
+            *this = std::move(rhs);
+            return;
+        }
+#endif
+        _hasher = std::move(rhs._hasher);
+        _eq = std::move(rhs._eq);
+        _pairs = rhs._pairs;
+        _mlf = rhs._mlf;
+        _mask = rhs._mask;
+        _num_buckets = rhs._num_buckets;
+        _num_filled = rhs._num_filled;
+        _last = rhs._last;
+        _first = rhs._first;
+#if EMH_HIGH_LOAD
+        _ehead = rhs._ehead;
+        rhs._ehead = 0;
+#endif
+        rhs._pairs = nullptr;
+        rhs._mask = rhs._num_buckets = rhs._num_filled = 0;
+        rhs._last = rhs._first = 0;
     }
 
     HashMap(std::initializer_list<value_type> ilist) noexcept {
@@ -421,45 +444,24 @@ public:
     HashMap(size_type bucket, float mlf, const AllocT& alloc) noexcept : _alloc(PairAlloc(alloc)) { init(bucket, mlf); }
 
     HashMap& operator=(const HashMap& rhs) {
-        if (this == &rhs)
-            return *this;
-
-        // The copy constructor gets _eq through its member-init list; copy
-        // assignment must copy it here (clone() only handles the bucket data).
-        _eq = rhs._eq;
-
-        if constexpr (PairAllocTraits::propagate_on_container_copy_assignment::value)
-            _alloc = rhs._alloc;
-
-        if (rhs.load_factor() < EMH_MIN_LOAD_FACTOR) {
-            clear();
-#if EMH_SMALL_SIZE
-            if (_pairs != reinterpret_cast<PairT*>(_small))
-#endif
-                dealloc_bucket(_pairs, _num_buckets);
-            _pairs = nullptr;
-
-            rehash(static_cast<uint64_t>(rhs._num_filled) + 2);
-            for (auto it = rhs.begin(); it != rhs.end(); ++it)
-                (void)insert_unique_impl(it->first, it->second);
-            return *this;
+        if (this != &rhs) {
+            // Copy-and-swap gives the strong exception guarantee: if copying an
+            // element throws, *this keeps its old contents and nothing leaks.
+            if constexpr (PairAllocTraits::propagate_on_container_copy_assignment::value) {
+                HashMap tmp(rhs, rhs.get_allocator());
+                swap(tmp);
+            } else {
+                HashMap tmp(rhs, get_allocator());
+                swap(tmp);
+            }
         }
-
-        clearkv();
-        if (_num_buckets < rhs._num_buckets || _num_buckets > 2 * rhs._num_buckets) {
-#if EMH_SMALL_SIZE
-            if (_pairs != reinterpret_cast<PairT*>(_small))
-#endif
-                dealloc_bucket(_pairs, _num_buckets);
-            _pairs = alloc_bucket(rhs._num_buckets);
-        }
-
-        clone(rhs);
         return *this;
     }
 
-    HashMap& operator=(HashMap&& rhs) noexcept(PairAllocTraits::propagate_on_container_move_assignment::value ||
-                                               std::is_nothrow_move_assignable<HashT>::value) {
+    HashMap& operator=(HashMap&& rhs) noexcept(
+        (PairAllocTraits::propagate_on_container_move_assignment::value || PairAllocTraits::is_always_equal::value) &&
+        std::is_nothrow_move_assignable<PairAlloc>::value && std::is_nothrow_move_assignable<HashT>::value &&
+        std::is_nothrow_move_assignable<EqT>::value) {
         if (this == &rhs)
             return *this;
 
@@ -483,8 +485,24 @@ public:
             return *this;
         }
 #endif
-        swap(rhs);
-        rhs.clear();
+        if constexpr (PairAllocTraits::propagate_on_container_move_assignment::value) {
+            swap(rhs);
+            rhs.clear();
+        } else if (_alloc == rhs._alloc) {
+            swap(rhs);
+            rhs.clear();
+        } else {
+            // Unequal non-propagating allocators: move the elements into this
+            // table's own storage, then release the source elements.
+            HashMap tmp(2, rhs.max_load_factor(), get_allocator());
+            tmp._hasher = rhs._hasher;
+            tmp._eq = rhs._eq;
+            tmp.reserve(rhs.size());
+            for (auto it = rhs.begin(); it != rhs.end(); ++it)
+                (void)tmp.insert_unique_impl(std::move(it->first), std::move(it->second));
+            swap(tmp);
+            rhs.clear();
+        }
         return *this;
     }
 
@@ -513,10 +531,10 @@ public:
 
     void clone(const HashMap& rhs) {
         _hasher = rhs._hasher;
-        // _eq is copied by the callers: copy ctor (copy-construct, so EqT need
-        // not be copy-assignable) and copy assignment (assign).
+        // _eq is copied by the copy constructors (copy-construct, so EqT need
+        // not be copy-assignable).
         _num_buckets = rhs._num_buckets;
-        _num_filled = rhs._num_filled;
+        _num_filled = 0;
         _mlf = rhs._mlf;
         _last = rhs._last;
         _first = rhs._first;
@@ -527,21 +545,27 @@ public:
 
         auto opairs = rhs._pairs;
 
-        if (is_trivially_copyable())
+        if (is_trivially_copyable()) {
             memcpy(reinterpret_cast<char*>(_pairs), opairs, (static_cast<size_t>(_num_buckets) + 2u) * sizeof(PairT));
-        else {
-            // Zero-fill all buckets first so MSan sees them as initialized.
-            // Occupied buckets will be overwritten by placement-new below.
-            memset(reinterpret_cast<char*>(_pairs), 0, static_cast<size_t>(_num_buckets) * sizeof(PairT));
+            _num_filled = rhs._num_filled;
+        } else {
+            // Fill all buckets with INACTIVE so unconstructed slots are marked
+            // empty (and MSan sees them initialized). Occupied buckets get the
+            // entry copy-constructed; its bucket field comes from rhs.
+            memset(reinterpret_cast<char*>(_pairs), static_cast<int>(INACTIVE),
+                   static_cast<size_t>(_num_buckets) * sizeof(PairT));
             for (size_type bucket = 0; bucket < _num_buckets; bucket++) {
                 auto next_bucket = EMH_BUCKET(opairs, bucket);
-                EMH_BUCKET(_pairs, bucket) = next_bucket;
-                if (static_cast<int>(next_bucket) >= 0)
+                if (static_cast<int>(next_bucket) >= 0) {
                     new (_pairs + bucket) PairT(opairs[bucket]);
+                    ++_num_filled;
+                } else {
+                    EMH_BUCKET(_pairs, bucket) = next_bucket;
 #if EMH_HIGH_LOAD
-                else if (next_bucket != INACTIVE)
-                    emh_prevet_set(_pairs, bucket, emh_prevet_get(opairs, bucket));
+                    if (next_bucket != INACTIVE)
+                        emh_prevet_set(_pairs, bucket, emh_prevet_get(opairs, bucket));
 #endif
+                }
             }
             // For non-trivially-copyable types, only init bucket field of tail sentinels
             // (memcpy of whole PairT would read uninitialized std::string key — MSan UB)
@@ -1501,6 +1525,48 @@ public:
     }
 
 private:
+    // Minimal empty state without allocating, used by the copy constructors
+    // before copy_from() populates the table.
+    void init_empty() noexcept {
+        _pairs = nullptr;
+        _mask = _num_buckets = 0;
+        _num_filled = 0;
+        _mlf = static_cast<uint32_t>((1 << 27) / EMH_DEFAULT_LOAD_FACTOR);
+        _last = 0;
+        _first = 0;
+#if EMH_HIGH_LOAD
+        _ehead = 0;
+#endif
+    }
+
+    // Copy rhs into *this, which must be in the init_empty() state.
+    // If an element copy throws, destroy only the elements actually
+    // constructed and release the buffer before rethrowing.
+    void copy_from(const HashMap& rhs) {
+        try {
+            _hasher = rhs._hasher;
+            if (rhs.load_factor() > EMH_MIN_LOAD_FACTOR) {
+                _pairs = alloc_bucket(rhs._num_buckets);
+                clone(rhs);
+            } else {
+                init(rhs._num_filled + 2, rhs.max_load_factor());
+                for (auto it = rhs.begin(); it != rhs.end(); ++it)
+                    (void)insert_unique_impl(it->first, it->second);
+            }
+        } catch (...) {
+            clearkv();
+            _num_filled = 0;
+#if EMH_SMALL_SIZE
+            if (_pairs != reinterpret_cast<PairT*>(_small))
+#endif
+                dealloc_bucket(_pairs, _num_buckets);
+            _pairs = nullptr;
+            _num_buckets = 0;
+            _mask = 0;
+            throw;
+        }
+    }
+
     PairT* alloc_bucket(size_type num_buckets) {
         return PairAllocTraits::allocate(_alloc, 2 + static_cast<size_t>(num_buckets));
     }
@@ -1658,6 +1724,8 @@ private:
     }
 
     template <typename K = KeyT> size_type find_filled_key(const K& key) const noexcept {
+        if (_num_buckets == 0)
+            return _num_buckets;
         const auto main_bucket = key_to_bucket(key);
 #if EMH_FIND_HIT
         if constexpr (std::is_integral<KeyT>::value) {
@@ -1675,6 +1743,8 @@ private:
     // Each bucket stores the next link in its slot field; a self-loop marks
     // the chain tail. Returns _num_buckets if the key is not found.
     template <typename K = KeyT> size_type find_hash_bucket(const K& key, size_type bucket) const noexcept {
+        if (_num_buckets == 0)
+            return _num_buckets;
         auto next_bucket = EMH_BUCKET(_pairs, bucket);
 
         if (static_cast<int>(next_bucket) < 0)

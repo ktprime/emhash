@@ -262,9 +262,9 @@ public:
         reserve(bucket);
     }
 
-    lru_cache(const lru_cache& other) {
-        _pairs = static_cast<PairT*>(malloc((2 + other._num_buckets) * sizeof(PairT)));
-        clone(other);
+    lru_cache(const lru_cache& other) : _hasher(other._hasher), _eq(other._eq) {
+        init_empty();
+        copy_from(other);
     }
 
     lru_cache(lru_cache&& other) noexcept {
@@ -283,18 +283,12 @@ public:
     }*/
 
     lru_cache& operator=(const lru_cache& other) {
-        if (this == &other)
-            return *this;
-
-        if (is_notrivially())
-            clearkv();
-
-        if (_num_buckets != other._num_buckets) {
-            free(_pairs);
-            _pairs = static_cast<PairT*>(malloc((2 + other._num_buckets) * sizeof(PairT)));
+        if (this != &other) {
+            // Copy-and-swap gives the strong exception guarantee: if copying an
+            // element throws, *this keeps its old contents and nothing leaks.
+            lru_cache tmp(other);
+            swap(tmp);
         }
-
-        clone(other);
         return *this;
     }
 
@@ -316,7 +310,7 @@ public:
     void clone(const lru_cache& other) {
         _hasher = other._hasher;
         _num_buckets = other._num_buckets;
-        _num_filled = other._num_filled;
+        _num_filled = 0;
         _mask = other._mask;
         _mlf = other._mlf;
         _max_buckets = other._max_buckets;
@@ -325,11 +319,18 @@ public:
 
         if (std::is_trivially_copyable<KeyT>::value && std::is_trivially_copyable<ValueT>::value) {
             memcpy(_pairs, opairs, (_num_buckets + 2) * sizeof(PairT));
+            _num_filled = other._num_filled;
         } else {
+            // Mark every bucket empty first so a throwing copy never leaves a
+            // slot marked occupied.
+            for (uint32_t bucket = 0; bucket < _num_buckets; bucket++)
+                NEXT_BUCKET(_pairs, bucket) = INACTIVE;
             for (uint32_t bucket = 0; bucket < _num_buckets; bucket++) {
-                auto next_bucket = NEXT_BUCKET(_pairs, bucket) = NEXT_BUCKET(opairs, bucket);
-                if (next_bucket != INACTIVE)
+                const auto next_bucket = NEXT_BUCKET(opairs, bucket);
+                if (next_bucket != INACTIVE) {
                     new (_pairs + bucket) PairT(opairs[bucket]);
+                    ++_num_filled;
+                }
             }
             NEXT_BUCKET(_pairs, _num_buckets) = NEXT_BUCKET(_pairs, _num_buckets + 1) = 0;
         }
@@ -910,6 +911,39 @@ public:
     }
 
 private:
+    // Minimal empty state without allocating, used by the copy constructors
+    // before copy_from() populates the table.
+    void init_empty() noexcept {
+        _pairs = nullptr;
+        _num_buckets = 0;
+        _mask = 0;
+        _num_filled = 0;
+        _max_buckets = 0;
+        _sum_orderid = 0;
+        _mlf = static_cast<uint32_t>((1 << 27) / 0.85f);
+    }
+
+    // Copy other into *this, which must be in the init_empty() state.
+    // If an element copy throws, destroy only the elements actually
+    // constructed and release the buffer before rethrowing.
+    void copy_from(const lru_cache& other) {
+        _pairs = static_cast<PairT*>(malloc((2 + other._num_buckets) * sizeof(PairT)));
+        if (!_pairs)
+            throw std::bad_alloc();
+        _num_buckets = other._num_buckets;
+        try {
+            clone(other);
+        } catch (...) {
+            if (is_notrivially())
+                clearkv();
+            _num_filled = 0;
+            free(_pairs);
+            _pairs = nullptr;
+            _num_buckets = 0;
+            throw;
+        }
+    }
+
     // Can we fit another element?
     inline bool check_expand_need() { return reserve(_num_filled); }
 

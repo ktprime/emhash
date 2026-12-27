@@ -599,27 +599,23 @@ public:
         return *this;
     }
 
-    HashMap& operator=(HashMap&& other) noexcept(std::is_nothrow_move_assignable<PairAlloc>::value) {
+    HashMap& operator=(HashMap&& other) noexcept(
+        (PairAllocTraits::propagate_on_container_move_assignment::value || PairAllocTraits::is_always_equal::value) &&
+        std::is_nothrow_move_assignable<PairAlloc>::value) {
         if (this == &other)
             return *this;
-        destroy_all();
-        if constexpr (PairAllocTraits::propagate_on_container_move_assignment::value)
+        if constexpr (PairAllocTraits::propagate_on_container_move_assignment::value) {
+            destroy_all();
             _alloc = std::move(other._alloc);
-        _pairs = other._pairs;
-        _blocks = other._blocks;
-        _coords = other._coords;
-        _num_filled = other._num_filled;
-        _capacity = other._capacity;
-        _num_groups = other._num_groups;
-        _mask = other._mask;
-        _max_filled = other._max_filled;
-        _max_load_factor = other._max_load_factor;
-        _hasher = std::move(other._hasher);
-        _key_equal = std::move(other._key_equal);
-        other._pairs = nullptr;
-        other._blocks = nullptr;
-        other._coords = nullptr;
-        other._num_filled = other._capacity = other._num_groups = other._mask = other._max_filled = 0;
+            steal_from(other);
+        } else if (_alloc == other._alloc) {
+            destroy_all();
+            steal_from(other);
+        } else {
+            // Unequal non-propagating allocators: memory from `other` cannot be
+            // adopted by this table, so move elements into our own storage.
+            move_from(other);
+        }
         return *this;
     }
 
@@ -1407,6 +1403,108 @@ private:
         _num_filled = _capacity = _num_groups = _mask = _max_filled = 0;
     }
 
+    // Take ownership of other's storage. The caller must have destroyed this
+    // table's contents and ensured the allocators are compatible.
+    void steal_from(HashMap& other) noexcept {
+        _hasher = std::move(other._hasher);
+        _key_equal = std::move(other._key_equal);
+        _pairs = other._pairs;
+        _blocks = other._blocks;
+        _coords = other._coords;
+        _num_filled = other._num_filled;
+        _capacity = other._capacity;
+        _num_groups = other._num_groups;
+        _mask = other._mask;
+        _max_filled = other._max_filled;
+        _max_load_factor = other._max_load_factor;
+        other._pairs = nullptr;
+        other._blocks = nullptr;
+        other._coords = nullptr;
+        other._num_filled = other._capacity = other._num_groups = other._mask = other._max_filled = 0;
+    }
+
+    // Move elements from other into storage allocated with this table's
+    // allocator. Used by move assignment when the allocators differ and do not
+    // propagate.
+    void move_from(HashMap& other) {
+        destroy_all();
+        _hasher = std::move(other._hasher);
+        _key_equal = std::move(other._key_equal);
+        _max_load_factor = other._max_load_factor;
+        if (other._num_filled == 0) {
+            other.destroy_all();
+            return;
+        }
+
+        const size_type groups = other._num_groups;
+        const size_type cap = other._capacity;
+        const bool split = split_storage(groups, cap);
+        char* base = nullptr;
+        group_block* blocks = nullptr;
+        value_type* pairs = nullptr;
+        [[maybe_unused]] uint32_t* coords = nullptr;
+        if (split) {
+            blocks = allocate_index(groups);
+            try {
+                pairs = allocate_pairs(cap);
+            } catch (...) {
+                deallocate_index(blocks, groups);
+                throw;
+            }
+        } else {
+            base = allocate_arena(groups, cap);
+            blocks = reinterpret_cast<group_block*>(base);
+            pairs = pairs_in(base, groups);
+        }
+        if constexpr (kEraseCoord) {
+            try {
+                coords = allocate_coords(cap);
+            } catch (...) {
+                if (split) {
+                    deallocate_index(blocks, groups);
+                    deallocate_pairs(pairs, cap);
+                } else {
+                    deallocate_arena(base, groups, cap);
+                }
+                throw;
+            }
+        }
+
+        PairAlloc alloc(_alloc);
+        size_type built = 0;
+        try {
+            for (; built < other._num_filled; ++built)
+                PairAllocTraits::construct(alloc, pairs + built, std::move(other._pairs[built]));
+        } catch (...) {
+            for (size_type i = 0; i < built; ++i)
+                pairs[i].~value_type();
+            if (split) {
+                deallocate_index(blocks, groups);
+                deallocate_pairs(pairs, cap);
+            } else {
+                deallocate_arena(base, groups, cap);
+            }
+            if constexpr (kEraseCoord)
+                deallocate_coords(coords, cap);
+            throw;
+        }
+
+        _blocks = blocks;
+        _pairs = pairs;
+        _capacity = cap;
+        _num_groups = groups;
+        _coords = coords;
+        std::memcpy(_blocks, other._blocks, sizeof(group_block) * groups);
+        if constexpr (kEraseCoord) {
+            if (other._coords)
+                std::memcpy(_coords, other._coords, sizeof(uint32_t) * other._num_filled);
+        }
+        _mask = other._mask;
+        _num_filled = other._num_filled;
+        refresh_max_filled();
+        other.destroy_all();
+    }
+
     /// Clone the storage of `other` verbatim.  The index is self-contained: the
     /// fingerprints come from the (copied) hasher and the stored indices are
     /// positions inside the value buffer, so no element has to be hashed or
@@ -1485,7 +1583,11 @@ private:
                 for (size_type i = 0; i < built; ++i)
                     pairs[i].~value_type();
                 _num_filled = 0;
-                if (!reuse) {
+                if (reuse) {
+                    // Old elements were already destroyed above; clear the old index
+                    // so it cannot reference destroyed value slots.
+                    std::memset(_blocks, 0, sizeof(group_block) * _num_groups);
+                } else {
                     if (split) {
                         deallocate_index(blocks, groups);
                         deallocate_pairs(pairs, cap);
