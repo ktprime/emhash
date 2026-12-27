@@ -13,12 +13,8 @@
 #include "doctest.h"
 #include <cstdint>
 #include <cstring>
-#include <memory>
-#include <stdexcept>
 #include <string>
-#include <unordered_map>
 #include <utility>
-#include <vector>
 
 #include "emhash/hash_table8.hpp"
 
@@ -85,14 +81,6 @@ template <typename T, typename U> bool operator!=(const counting_allocator<T>&, 
 
 using CountMap =
     emhash8::HashMap<int, int, std::hash<int>, std::equal_to<int>, counting_allocator<std::pair<int, int>>>;
-
-static uint64_t rng_state = 0x9E3779B97F4A7C15ull;
-static uint64_t rng() {
-    rng_state ^= rng_state << 13;
-    rng_state ^= rng_state >> 7;
-    rng_state ^= rng_state << 17;
-    return rng_state;
-}
 
 // ---------------------------------------------------------------------------
 // 1. empty-map sentinel state
@@ -339,54 +327,11 @@ TEST_CASE("EMH_POD_HASH: hasher-less map over fixed-size POD keys") {
 #endif
 
 // ---------------------------------------------------------------------------
-// 6. randomized differential stress vs std::unordered_map (multi key types)
+// 6. collision-heavy 12-byte POD keys force chain/kickout paths
+//    (the generic int/string differential stress lives in
+//    test_stress_correctness.cpp via the AllIntMaps/AllStringMaps matrices)
 // ---------------------------------------------------------------------------
-TEST_CASE("differential stress: int keys") {
-    std::unordered_map<int, int> oracle;
-    emhash8::HashMap<int, int> m;
-    for (int op = 0; op < 60000; ++op) {
-        const int k = (int)(rng() % 20000);
-        const uint64_t r = rng();
-        if (r % 3 == 0) {
-            const int v = (int)(r >> 8);
-            oracle[k] = v;
-            m[k] = v;
-        } else if (r % 3 == 1) {
-            CHECK(m.erase(k) == oracle.erase(k));
-        } else {
-            auto it = m.find(k);
-            auto oi = oracle.find(k);
-            CHECK((it == m.end()) == (oi == oracle.end()));
-            if (it != m.end())
-                CHECK(it->second == oi->second);
-        }
-    }
-    CHECK(m.size() == oracle.size());
-    for (auto& kv : oracle) {
-        auto it = m.find(kv.first);
-        REQUIRE(it != m.end());
-        CHECK(it->second == kv.second);
-    }
-}
-
-TEST_CASE("differential stress: string keys and 12-byte POD keys") {
-    std::unordered_map<std::string, int> oracle;
-    emhash8::HashMap<std::string, int> m;
-    for (int op = 0; op < 30000; ++op) {
-        const auto k = "k" + std::to_string((rng() % 15000));
-        const uint64_t r = rng();
-        if (r % 3 == 0) {
-            oracle[k] = (int)(r >> 8);
-            m[k] = (int)(r >> 8);
-        } else if (r % 3 == 1) {
-            CHECK(m.erase(k) == oracle.erase(k));
-        } else {
-            CHECK(m.contains(k) == (oracle.count(k) != 0));
-        }
-    }
-    CHECK(m.size() == oracle.size());
-
-    // collision-heavy POD keys: hash depends on x only, forcing chain/kickout paths
+TEST_CASE("collision-heavy POD keys still resolve and erase exactly") {
     struct WeakHash {
         size_t operator()(const Coord12& c) const noexcept { return static_cast<size_t>(c.x); }
     };
