@@ -88,6 +88,7 @@ constexpr static uint8_t simd_bytes = sizeof(simd_empty) / sizeof(uint8_t);
 #define EM3_CMPGT_EPI8 _mm_cmpgt_epi8
 #elif defined(AVX2_EHASH)
 #define EM3_SET1_EPI8 _mm256_set1_epi8
+#define EM3_SET1_EPI32 _mm256_set1_epi32
 #define EM3_LOAD_EPI8 _mm256_load_si256
 #define EM3_MOVEMASK_EPI8 _mm256_movemask_epi8
 #define EM3_CMPEQ_EPI8 _mm256_cmpeq_epi8
