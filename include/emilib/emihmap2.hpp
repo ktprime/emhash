@@ -56,10 +56,23 @@ constexpr static float EMH_MAX_LOAD_FACTOR = 0.999f;
 constexpr static uint8_t MAP_BITS = 253;
 constexpr static uint8_t EMPTY_OFFSET = 0;
 
+// Optional lightweight instrumentation for measuring how often the separate
+// offset array is consulted. Disabled by default (no code or overhead).
+#if defined(EMILIB2_OFFSET_STATS) && EMILIB2_OFFSET_STATS
+struct OffsetStats {
+    uint64_t find_calls = 0;
+    uint64_t find_offset_ops = 0;
+    uint64_t allocate_calls = 0;
+    uint64_t allocate_offset_ops = 0;
+    uint64_t offset_calls = 0;
+};
+inline OffsetStats g_offset_stats;
+#endif
+
 // Offset bounds are stored one byte per OFFSET_STEP buckets. Override with
 // -DEMH_OFFSET_STEP=N (N in {4,8,16,...}) for A/B analysis; default 8.
 #if EMH_OFFSET_STEP == 0
-constexpr static uint8_t OFFSET_STEP = 8;
+constexpr static uint8_t OFFSET_STEP = 16;
 #else
 constexpr static uint8_t OFFSET_STEP = EMH_OFFSET_STEP;
 #endif
@@ -430,9 +443,9 @@ public:
         }
 
         _mlf = other._mlf;
-        const auto state_size = simd_bytes + _num_buckets;
+        const auto state_size = _num_buckets + state_tail_bytes();
         memcpy(_states, other._states, state_size * sizeof(_states[0]));
-        memcpy(_offset, other._offset, _num_buckets * sizeof(_offset[0]) / OFFSET_STEP + 1);
+        memcpy(_offset, other._offset, offset_alloc_size(_num_buckets) * sizeof(_offset[0]));
     }
 
     void swap(HashMap& other) noexcept {
@@ -692,7 +705,7 @@ private:
         size_t main_bucket;
         const auto key_h2 = hash_key2(main_bucket, key);
         prefetch_heap_block(reinterpret_cast<char*>(&_pairs[main_bucket]));
-        const auto bucket = find_empty_slot(main_bucket, main_bucket, 0);
+        const auto bucket = find_empty_slot(main_bucket, main_bucket, 0, get_offset(main_bucket));
 
         set_states(bucket, key_h2);
         emh_construct_noexcept([&] { new (_pairs + bucket) PairT(std::forward<K>(key), std::forward<V>(val)); });
@@ -837,7 +850,7 @@ public:
 
     void clear_meta() noexcept {
         std::fill_n(_states, _num_buckets, State::EEMPTY);
-        std::fill_n(_offset, _num_buckets / OFFSET_STEP + 1, EMPTY_OFFSET);
+        std::fill_n(_offset, offset_alloc_size(_num_buckets), EMPTY_OFFSET);
         _num_filled = 0;
     }
 
@@ -881,7 +894,7 @@ public:
 
     void dump_statics() const {
         int off[256] = {0};
-        const auto off_groups = _num_buckets / OFFSET_STEP + 1;
+        const auto off_groups = offset_alloc_size(_num_buckets);
         for (int i = 0; i < off_groups; i++)
             off[_offset[i]]++;
 
@@ -917,7 +930,6 @@ public:
         assert(buckets < max_size() && buckets > _num_filled);
 
         const auto pairs_size = (buckets + 1) * sizeof(PairT);
-        const auto state_size = buckets + simd_bytes;
 
         const auto num_buckets = static_cast<size_t>(buckets);
         auto* new_data = reinterpret_cast<char*>(PairAllocTraits::allocate(_alloc, block_pair_elems(num_buckets)));
@@ -925,7 +937,7 @@ public:
 
         auto* new_pairs = reinterpret_cast<decltype(_pairs)>(new_data);
         _states = reinterpret_cast<decltype(_states)>(new_data + pairs_size);
-        _offset = reinterpret_cast<decltype(_offset)>(_states + state_size);
+        _offset = reinterpret_cast<decltype(_offset)>(_states + states_alloc_size(num_buckets));
 
         auto old_num_filled = _num_filled;
         auto old_pairs = _pairs;
@@ -938,10 +950,10 @@ public:
 
         // init empty
         std::fill_n(_states, num_buckets, State::EEMPTY);
-        // set last simd_bytes sentinel/tombstone
-        std::fill_n(_states + num_buckets, simd_bytes, State::ESENTINEL);
+        // set tail sentinel, covering 32B iterator loads on SSE builds
+        std::fill_n(_states + num_buckets, state_tail_bytes(), State::ESENTINEL);
         // fill offset to 0
-        std::fill_n(_offset, num_buckets / OFFSET_STEP + 1, EMPTY_OFFSET);
+        std::fill_n(_offset, offset_alloc_size(num_buckets), EMPTY_OFFSET);
 
         {
             // Sentinel key/value are never accessed (only _states ESENTINEL
@@ -990,7 +1002,8 @@ public:
             {
                 const auto vec = LOAD_UEPI8(reinterpret_cast<decltype(&simd_empty)>(&_states[st.main_bucket]));
                 const auto maske = static_cast<size_t>(MOVEMASK_EPI8(CMPEQ_EPI8(vec, simd_empty)));
-                bucket = maske ? st.main_bucket + CTZ(maske) : find_empty_slot(st.main_bucket, st.main_bucket, 0);
+                bucket = maske ? st.main_bucket + CTZ(maske)
+                               : find_empty_slot(st.main_bucket, st.main_bucket, 0, get_offset(st.main_bucket));
             }
 
             set_states(bucket, st.fp);
@@ -1032,20 +1045,34 @@ private:
 #elif 0
         if (EMH_UNLIKELY(_num_filled == 0)) {
             std::fill_n(_states, _num_buckets, State::EEMPTY);
-            std::fill_n(_offset, _num_buckets / OFFSET_STEP + 1, EMPTY_OFFSET);
+            std::fill_n(_offset, offset_alloc_size(_num_buckets), EMPTY_OFFSET);
         }
 #endif
     }
 
-    // The single mixed block layout is [pairs (buckets+1)][states (buckets + simd_bytes)][offsets (state_size /
-    // OFFSET_STEP)]. Pairs sit at offset 0 so allocating the whole block as PairT elements keeps alignof(PairT) for the
-    // pairs array; _states/_offset are byte arrays and need no alignment. The element count is a pure function of
-    // num_buckets so deallocation reproduces it exactly.
+    static constexpr uint32_t state_tail_bytes() noexcept {
+        return simd_bytes > EMH_ITERATOR_BITS ? static_cast<uint32_t>(simd_bytes)
+                                             : static_cast<uint32_t>(EMH_ITERATOR_BITS);
+    }
+
+    static uint64_t states_alloc_size(uint64_t num_buckets) noexcept {
+        return ((num_buckets + state_tail_bytes() + 63) / 64) * 64;
+    }
+
+    static uint64_t offset_alloc_size(uint64_t num_buckets) noexcept {
+        return num_buckets / OFFSET_STEP + 1;
+    }
+
+    // The single mixed block layout is [pairs (buckets+1)][states (64B-rounded,
+    // buckets + tail sentinel)][offsets (buckets/OFFSET_STEP+1)]. Pairs sit at
+    // offset 0 so allocating the whole block as PairT elements keeps alignof(PairT)
+    // for the pairs array; _states/_offset are byte arrays and need no alignment.
+    // The element count is a pure function of num_buckets so deallocation
+    // reproduces it exactly.
     static uint64_t block_pair_elems(uint64_t num_buckets) noexcept {
         const auto pairs_size = (num_buckets + 1) * sizeof(PairT);
-        const auto state_size = num_buckets + simd_bytes;
-        const auto total =
-            pairs_size + state_size * sizeof(_states[0]) + (state_size / OFFSET_STEP) * sizeof(_offset[0]);
+        const auto total = pairs_size + states_alloc_size(num_buckets) * sizeof(_states[0]) +
+                           offset_alloc_size(num_buckets) * sizeof(_offset[0]);
         return (total + sizeof(PairT) - 1) / sizeof(PairT);
     }
 
@@ -1065,6 +1092,9 @@ private:
     }
 
     inline uint32_t get_offset(size_t main_bucket) const noexcept {
+#if defined(EMILIB2_OFFSET_STATS) && EMILIB2_OFFSET_STATS
+        ++g_offset_stats.offset_calls;
+#endif
 #if EMH_SAFE_PSL
         if (EMH_UNLIKELY(_offset[main_bucket / OFFSET_STEP] > 128))
             return (_offset[main_bucket / OFFSET_STEP] - 127) * 128;
@@ -1099,6 +1129,9 @@ private:
 
     // Find the main_bucket with this key, or return (size_t)-1
     template <typename K> EMH_INLINE size_t find_filled_bucket(const K& key) const noexcept {
+#if defined(EMILIB2_OFFSET_STATS) && EMILIB2_OFFSET_STATS
+        ++g_offset_stats.find_calls;
+#endif
         size_t main_bucket;
         const auto key_h2 = hash_key2(main_bucket, key);
 
@@ -1122,7 +1155,10 @@ private:
             const auto maske = static_cast<size_t>(MOVEMASK_EPI8(CMPEQ_EPI8(vec, simd_empty)));
             if (maske)
                 return _num_buckets;
-            else if (0 == (max_offset = get_offset(main_bucket)))
+#if defined(EMILIB2_OFFSET_STATS) && EMILIB2_OFFSET_STATS
+            ++g_offset_stats.find_offset_ops;
+#endif
+            if (0 == (max_offset = get_offset(main_bucket)))
                 return _num_buckets;
         }
 
@@ -1151,6 +1187,10 @@ private:
     // Find the main_bucket with this key, or return a good empty main_bucket to place the key in.
     // In the later case, the main_bucket is expected to be filled.
     template <typename K> EMILIB2_INSERT_INLINE size_t find_or_allocate(const K& key, bool& bnew) noexcept {
+#if defined(EMILIB2_OFFSET_STATS) && EMILIB2_OFFSET_STATS
+        ++g_offset_stats.allocate_calls;
+        bool stat_offset_used = false;
+#endif
         const auto required_buckets = static_cast<size_t>(static_cast<uint64_t>(_num_filled) * _mlf >> 28);
         if (required_buckets >= _num_buckets)
             rehash(required_buckets + 2);
@@ -1160,6 +1200,7 @@ private:
         prefetch_heap_block(reinterpret_cast<char*>(&_pairs[main_bucket]));
         const auto filled = SET1_EPI32(0x01010101u * static_cast<uint8_t>(key_h2));
         auto next_bucket = main_bucket, offset = 0u;
+        uint32_t max_offset = 0;
         constexpr size_t chole = static_cast<size_t>(-1);
         size_t hole = chole;
 
@@ -1192,14 +1233,22 @@ private:
 
             // 4. next round
             next_bucket = get_next_bucket(next_bucket, ++offset);
-        } while (offset <= get_offset(main_bucket));
+            if (offset == 1)
+                max_offset = get_offset(main_bucket);
+#if defined(EMILIB2_OFFSET_STATS) && EMILIB2_OFFSET_STATS
+            if (!stat_offset_used) {
+                stat_offset_used = true;
+                ++g_offset_stats.allocate_offset_ops;
+            }
+#endif
+        } while (offset <= max_offset);
 
         if (hole != chole) {
             set_states(hole, key_h2);
             return hole;
         }
 
-        const auto ebucket = find_empty_slot(main_bucket, next_bucket, offset);
+        const auto ebucket = find_empty_slot(main_bucket, next_bucket, offset, max_offset);
         set_states(ebucket, key_h2);
         return ebucket;
     }
@@ -1224,13 +1273,14 @@ private:
 #endif
     }
 
-    size_t find_empty_slot(size_t main_bucket, size_t next_bucket, size_t offset) noexcept {
+    size_t find_empty_slot(size_t main_bucket, size_t next_bucket, size_t offset,
+                           uint32_t max_offset) noexcept {
         do {
             const auto maske = empty_delete(next_bucket);
             if (maske) {
                 const auto ebucket = CTZ(maske) + next_bucket;
                 prefetch_heap_block(reinterpret_cast<char*>(&_pairs[ebucket]));
-                if (offset > get_offset(main_bucket))
+                if (offset > max_offset)
                     set_offset(main_bucket, offset);
                 return ebucket;
             }
@@ -1241,6 +1291,8 @@ private:
     }
 
     size_t find_first_slot(size_t next_bucket) const noexcept {
+        if (_num_filled == 0)
+            return _num_buckets;
         while (true) {
             const auto maske = filled_mask(next_bucket);
             if (maske)

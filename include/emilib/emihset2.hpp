@@ -851,6 +851,8 @@ private:
     size_t find_filled_slot(size_t next_bucket) const {
         if (_num_buckets == 0)
             return 0;
+        if (_num_filled == 0)
+            return _num_buckets;
         constexpr uint64_t EFILLED_FIND = 0xfefefefefefefefeull;
         while (next_bucket < _num_buckets) {
 #if EMH_X86
