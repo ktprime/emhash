@@ -380,6 +380,6 @@ Thanks to the following projects and authors for inspiration and comparison:
 
 - [martinus/unordered_dense](https://github.com/martinus/unordered_dense)
 - [greg7mdp/parallel-hashmap](https://github.com/greg7mdp/parallel-hashmap)
-- [Tessil/hopscotch-map](https://github.com/Tessil/hopscotch-map)
-- [ska::flat_hash_map](https://github.com/skarupke/flat_hash_map)
+- [boostorg/unordered](https://github.com/boostorg/unordered)
+- [gaujay/indivi_collection](https://github.com/gaujay/indivi_collection)
 - [wyhash](https://github.com/wangyi-fudan/wyhash) — integrated directly into [config.hpp](include/emhash/config.hpp) (no external dependency required); pass `-DEMH_NO_BUILTIN_WYHASH` to use your own wyhash.h

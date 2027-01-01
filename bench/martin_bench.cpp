@@ -2283,7 +2283,8 @@ int main(int argc, char* argv[]) {
         }
 
         // Parse short options (legacy format)
-        for (char c = arg[0], i = 0; c != '\0'; c = arg[++i]) {
+        int i = 0;
+        for (char c = arg[0]; c != '\0'; c = arg[++i]) {
             if (c > '4' && c <= '9') {
                 auto map_name = std::string("emhash") + c;
                 checkSet(map_name);

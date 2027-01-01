@@ -72,7 +72,7 @@ inline OffsetStats g_offset_stats;
 // Offset bounds are stored one byte per OFFSET_STEP buckets. Override with
 // -DEMH_OFFSET_STEP=N (N in {4,8,16,...}) for A/B analysis; default 8.
 #if EMH_OFFSET_STEP == 0
-constexpr static uint8_t OFFSET_STEP = 16;
+constexpr static uint8_t OFFSET_STEP = 8;
 #else
 constexpr static uint8_t OFFSET_STEP = EMH_OFFSET_STEP;
 #endif
@@ -358,12 +358,10 @@ public:
     HashMap(const HashMap& other)
         : _hasher(other._hasher), _eq(other._eq),
           _alloc(PairAllocTraits::select_on_container_copy_construction(other._alloc)) {
-        rehash(1);
         clone(other);
     }
 
     HashMap(const HashMap& other, const AllocT& alloc) : _hasher(other._hasher), _eq(other._eq), _alloc(alloc) {
-        rehash(1);
         clone(other);
     }
 
@@ -413,35 +411,47 @@ public:
     [[nodiscard]] allocator_type get_allocator() const noexcept { return allocator_type(_alloc); }
 
     void clone(const HashMap& other) {
+        if (this == &other)
+            return;
+
         if (other.size() == 0) {
             clear();
+            _mlf = other._mlf;
+            if (_num_buckets == 0)
+                rehash(4);
             return;
         }
 
-        clear();
-
-        if (other._num_buckets != _num_buckets) {
-            // Release the old block BEFORE zeroing _num_buckets: the deallocation element
-            // count is derived from it, so it must still hold the old capacity here.
-            release_buffers();
-            _num_filled = 0;
-            rehash(other._num_buckets);
-        }
-
         if (is_trivially_copyable()) {
-            memcpy(reinterpret_cast<char*>(_pairs), reinterpret_cast<const char*>(other._pairs),
-                   (_num_buckets + 1) * sizeof(PairT));
-            _num_filled = other._num_filled;
-        } else {
-            for (auto it = other.cbegin(); it.bucket() < _num_buckets; ++it) {
-                const auto bucket = it.bucket();
-                emh_construct_noexcept([&] { new (_pairs + bucket) PairT(*it); });
-                _states[bucket] = other._states[bucket];
-                ++_num_filled;
+            if (other._num_buckets != _num_buckets) {
+                // Release the old block BEFORE zeroing _num_buckets: the deallocation element
+                // count is derived from it, so it must still hold the old capacity here.
+                release_buffers();
+                _num_filled = 0;
+                allocate_storage(other._num_buckets);
             }
+            // Pairs, states and offsets form one contiguous block: copy it in a single shot.
+            const auto block_bytes = block_pair_elems(_num_buckets) * sizeof(PairT);
+            memcpy(reinterpret_cast<char*>(_pairs), reinterpret_cast<const char*>(other._pairs), block_bytes);
             _num_filled = other._num_filled;
+            _mlf = other._mlf;
+            return;
         }
 
+        // Non-trivial pairs: destroy old values before reusing or releasing the block.
+        clear_data();
+        _num_filled = 0;
+        if (other._num_buckets != _num_buckets) {
+            release_buffers();
+            allocate_storage(other._num_buckets);
+        }
+
+        for (auto it = other.cbegin(); it.bucket() < _num_buckets; ++it) {
+            const auto bucket = it.bucket();
+            emh_construct_noexcept([&] { new (_pairs + bucket) PairT(*it); });
+            ++_num_filled;
+        }
+        _num_filled = other._num_filled;
         _mlf = other._mlf;
         const auto state_size = _num_buckets + state_tail_bytes();
         memcpy(_states, other._states, state_size * sizeof(_states[0]));
@@ -864,6 +874,18 @@ public:
         _num_buckets = _mask = 0;
     }
 
+    // Allocate the single [pairs][states][offsets] block without initializing it.
+    // Callers either memcpy a complete block over it (trivial clone) or fill it themselves.
+    void allocate_storage(uint64_t num_buckets) {
+        auto* new_pairs = PairAllocTraits::allocate(_alloc, block_pair_elems(num_buckets));
+        auto* new_data = reinterpret_cast<char*>(new_pairs);
+        _pairs = new_pairs;
+        _states = reinterpret_cast<decltype(_states)>(new_data + (num_buckets + 1) * sizeof(PairT));
+        _offset = reinterpret_cast<decltype(_offset)>(_states + states_alloc_size(num_buckets));
+        _num_buckets = static_cast<size_t>(num_buckets);
+        _mask = _num_buckets - 1;
+    }
+
     void clear_data() noexcept {
         if (need_explicit_dtor() && _num_filled) {
             for (auto it = begin(); _num_filled; ++it) {
@@ -1030,14 +1052,14 @@ private:
         // group, which would make that key unreachable (failed erase -> the table
         // keeps growing). This was observable as an IterateIntegers checksum failure
         // with EMH_PSL_LINEAR=1.
-        set_states(bucket, State::EDELETE);
+        _states[bucket] = State::EDELETE;
 
 #if EMH_PSL_ERASE && EMH_PSL_LINEAR
         if (_states[bucket] == State::EEMPTY) {
             _offset[bucket] = EMPTY_OFFSET;
             bucket = (bucket - 1) & _mask;
             while (_states[bucket] == State::EDELETE) {
-                set_states(bucket, State::EEMPTY);
+                _states[bucket] = State::EEMPTY;
                 _offset[bucket] = EMPTY_OFFSET;
                 bucket = (bucket - 1) & _mask;
             }
@@ -1112,7 +1134,10 @@ private:
 #endif
     }
 
-    inline void set_states(size_t ebucket, int8_t key_h2) noexcept { _states[ebucket] = key_h2; }
+    // Called only for filled slots (fingerprint values in [EFILLED, ESENTINEL - 1]).
+    inline void set_states(size_t ebucket, int8_t key_h2) noexcept {
+        _states[ebucket] = key_h2;
+    }
 
     inline size_t get_next_bucket(size_t next_bucket, size_t offset) const {
 #if EMH_SAFE_PSL
@@ -1293,13 +1318,15 @@ private:
     size_t find_first_slot(size_t next_bucket) const noexcept {
         if (_num_filled == 0)
             return _num_buckets;
-        while (true) {
+        while (next_bucket < _num_buckets) {
             const auto maske = filled_mask(next_bucket);
-            if (maske)
-                return next_bucket + CTZ(maske);
+            if (maske) {
+                const auto bucket = next_bucket + CTZ(maske);
+                return bucket < _num_buckets ? bucket : _num_buckets;
+            }
             next_bucket += EMH_ITERATOR_BITS;
         }
-        return 0;
+        return _num_buckets;
     }
 
 private:

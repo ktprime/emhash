@@ -1347,7 +1347,8 @@ public:
 #endif
 #if EMH_FIND_HIT
         if constexpr (std::is_integral<KeyT>::value)
-            reset_bucket(hash_main(0));
+            if (_num_buckets != 0)
+                reset_bucket(hash_main(0));
 #endif
 
         _last = _num_buckets / 4;

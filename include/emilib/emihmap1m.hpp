@@ -121,16 +121,16 @@ const static auto simd_filled = _mm256_set1_epi8(EFILLED);
 constexpr static uint8_t simd_bytes = sizeof(simd_empty) / sizeof(uint8_t);
 // A group holds 16 slots. The old 15+1 layout kept a per-home probe bound in byte 15; the
 // 32B meta below replaces it with per-class overflow counters, so all 16 bytes are slots.
-constexpr static uint32_t group_bmask = (1u << simd_bytes) - 1;
+constexpr static uint32_t group_bmask = static_cast<uint32_t>((uint64_t(1) << simd_bytes) - 1);
 
 // The fingerprint vector: one aligned 16-byte load from the shared 4KB broadcast
 // table (config.h) on the SSE2 width; SET1_EPI8 for wider vectors.
 static EMH_INLINE decltype(simd_empty) fp_vector(int8_t fp) noexcept {
-    if constexpr (sizeof(simd_empty) == 16) {
-        return *reinterpret_cast<const __m128i*>(fp_broadcast.bytes[static_cast<unsigned char>(fp)]);
-    } else {
-        return SET1_EPI8(fp);
-    }
+#if defined(AVX2_EHASH)
+    return SET1_EPI8(fp);
+#else
+    return *reinterpret_cast<const __m128i*>(fp_broadcast.bytes[static_cast<unsigned char>(fp)]);
+#endif
 }
 
 /// A cache-friendly hash table with open addressing, linear probing and power-of-two capacity

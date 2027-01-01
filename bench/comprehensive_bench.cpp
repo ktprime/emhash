@@ -195,7 +195,8 @@ private:
 
 template<typename HMAP>
 const char* get_map_name() {
-    return typeid(HMAP).name();
+    (void)sizeof(HMAP);
+    return "unknown"; // actual name is assigned by RUN_ALL_MAPS_FOR_TEST
 }
 
 // ============================================================================
@@ -463,6 +464,7 @@ static TestResult test_iterate(const std::vector<int>& keys) {
             }
         }
         times.push_back(timer.elapsed_ms());
+        (void)sum;
 	assert(sum > 1111);
     }
 

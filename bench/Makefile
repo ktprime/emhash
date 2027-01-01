@@ -111,17 +111,17 @@ ifneq ($(ONE),)
 CXXFLAGS += -DMB_ONE_MAP=$(ONE)
 endif
 
-CXXFLAGS += -flto=auto  -Wall # -static -static-libstdc++?
+CXXFLAGS += -flto=auto -fno-rtti -fno-exceptions -Wall # -static -static-libstdc++?
 
 # Core benchmarks: ebench/mbench (full suites), cbench (scenario bench),
 # sb (type matrix), bi/bs (Peter Dimov micro-benchmarks, int/string keys)
 all:
-	$(CXX) $(CXXFLAGS) -fno-rtti -fpermissive ebench.cpp -o ebench
+	$(CXX) $(CXXFLAGS) -fpermissive ebench.cpp -o ebench
 	$(CXX) $(CXXFLAGS) martin_bench.cpp -o mbench
 	$(CXX) $(CXXFLAGS) comprehensive_bench.cpp -o cbench
-	$(CXX) $(CXXFLAGS) -fno-rtti sbench.cpp -o sb
-	$(CXX) $(CXXFLAGS) -fno-rtti buint64.cpp -o bi
-	$(CXX) $(CXXFLAGS) -fno-rtti bstring.cpp -o bs
+	$(CXX) $(CXXFLAGS) sbench.cpp -o sb
+	$(CXX) $(CXXFLAGS) buint64.cpp -o bi
+	$(CXX) $(CXXFLAGS) bstring.cpp -o bs
 	$(CXX) $(CXXFLAGS) multi_map_bench.cpp -o udm_bench
 
 udm:
