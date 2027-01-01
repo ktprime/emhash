@@ -3,7 +3,7 @@
 //
 // Licensed under the MIT License <http://opensource.org/licenses/MIT>.
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2021-2026 Huang Yuanbing & bailuzhou AT 163.com
+// Copyright (c) 2021-2027 Huang Yuanbing & bailuzhou AT 163.com
 //
 // Permission is hereby granted, free of charge, to any person obtaining a copy
 // of this software and associated documentation files (the "Software"), to deal
@@ -26,7 +26,7 @@
 /// @file hash_table8.hpp
 /// @brief Split-index + dense-pairs open addressing hash map (emhash8)
 /// @note File revision 1.7.4; the library release version is in emhash/version.hpp
-/// @copyright Copyright (c) 2021-2026 Huang Yuanbing
+/// @copyright Copyright (c) 2021-2027 Huang Yuanbing
 
 #pragma once
 

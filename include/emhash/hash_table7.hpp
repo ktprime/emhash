@@ -4,7 +4,7 @@
 //
 // Licensed under the MIT License <http://opensource.org/licenses/MIT>.
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2020-2026 Huang Yuanbing & bailuzhou AT 163.com
+// Copyright (c) 2020-2027 Huang Yuanbing & bailuzhou AT 163.com
 //
 // Permission is hereby granted, free of charge, to any person obtaining a copy
 // of this software and associated documentation files (the "Software"), to deal
@@ -27,7 +27,7 @@
 /// @file hash_table7.hpp
 /// @brief No-tombstone linked-bucket open addressing hash map (emhash7)
 /// @note File revision 2.2.6; the library release version is in emhash/version.hpp
-/// @copyright Copyright (c) 2020-2026 Huang Yuanbing
+/// @copyright Copyright (c) 2020-2027 Huang Yuanbing
 
 // From
 // NUMBER OF PROBES / LOOKUP       Successful            Unsuccessful

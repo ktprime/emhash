@@ -9,7 +9,7 @@
 //
 // Licensed under the MIT License <http://opensource.org/licenses/MIT>.
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2019-2026 Huang Yuanbing & bailuzhou AT 163.com
+// Copyright (c) 2019-2027 Huang Yuanbing & bailuzhou AT 163.com
 
 #pragma once
 

@@ -3,7 +3,7 @@
 // emhash version macros
 // Keep these in sync with the root VERSION file; scripts/check_version.py verifies them.
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2019-2026 Huang Yuanbing bailuzhou@163.com
+// Copyright (c) 2019-2027 Huang Yuanbing bailuzhou@163.com
 
 #define EMHASH_VERSION_MAJOR 1
 #define EMHASH_VERSION_MINOR 4

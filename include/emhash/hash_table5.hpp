@@ -4,7 +4,7 @@
 //
 // Licensed under the MIT License <http://opensource.org/licenses/MIT>.
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2019-2026 Huang Yuanbing & bailuzhou AT 163.com
+// Copyright (c) 2019-2027 Huang Yuanbing & bailuzhou AT 163.com
 //
 // Permission is hereby granted, free of charge, to any person obtaining a copy
 // of this software and associated documentation files (the "Software"), to deal
@@ -27,7 +27,7 @@
 /// @file hash_table5.hpp
 /// @brief Three-way hybrid open addressing hash map (emhash5)
 /// @note File revision 2.1.2; the library release version is in emhash/version.hpp
-/// @copyright Copyright (c) 2019-2026 Huang Yuanbing
+/// @copyright Copyright (c) 2019-2027 Huang Yuanbing
 
 #pragma once
 

@@ -4,7 +4,7 @@
 //
 // Licensed under the MIT License <http://opensource.org/licenses/MIT>.
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2021-2026 Huang Yuanbing & bailuzhou AT 163.com
+// Copyright (c) 2021-2027 Huang Yuanbing & bailuzhou AT 163.com
 //
 // Swiss-table style hash map based on Boost.Unordered FOA design
 // (Boost Software License 1.0, https://www.boost.org/).

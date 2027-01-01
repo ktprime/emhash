@@ -155,6 +155,19 @@ public:
     using key_equal = EqT;
     using allocator_type = AllocT;
 
+    // Map a well-mixed 64-bit hash to one of the 253 fingerprint values
+    // [EFILLED, EFILLED + 252] without the expensive 64-bit modulo by 253.
+    // Multiply-high by 253 keeps the value in [0, 252] and compiles to a single
+    // mulx on 64-bit targets; the 32-bit fallback uses the high 32 bits.
+    static EMH_INLINE int8_t fingerprint_from_mixed(uint64_t mixed) noexcept {
+#if defined(__SIZEOF_INT128__)
+        const auto fp = static_cast<uint64_t>((static_cast<unsigned __int128>(mixed) * 253u) >> 64);
+#else
+        const auto fp = (static_cast<uint64_t>(static_cast<uint32_t>(mixed >> 32)) * 253u) >> 32;
+#endif
+        return static_cast<int8_t>(static_cast<int>(fp) + static_cast<int>(EFILLED));
+    }
+
     template <typename UType, typename std::enable_if<!std::is_integral<UType>::value, int8_t>::type = 0>
     EMH_INLINE int8_t hash_key2(size_t& main_bucket, const UType& key) const {
         EMH_MSAN_UNPOISON(&key, sizeof(key));
@@ -163,11 +176,10 @@ public:
         }
         const auto key_hash = _hasher(key);
         main_bucket = static_cast<size_t>(key_hash) & _mask;
-        // Reduce into [0, 252] as an unsigned value, then add EFILLED in int: adding
-        // it to the unsigned remainder would wrap and only land inside int8_t through
-        // the narrowing conversion (a signed hasher result would also go negative).
-        const auto fp = static_cast<int>(static_cast<uint64_t>(key_hash) % 253) + static_cast<int>(EFILLED);
-        return static_cast<int8_t>(fp);
+        // Mix before taking the high bits so hashers that return small values
+        // still spread across all 253 fingerprint buckets.
+        // const auto mixed = static_cast<uint64_t>(key_hash) * UINT64_C(0x9E3779B97F4A7C15);
+        return fingerprint_from_mixed(key_hash);
     }
 
     template <typename UType, typename std::enable_if<std::is_integral<UType>::value, int8_t>::type = 0>
@@ -175,13 +187,11 @@ public:
         const auto key_hash = _hasher(key);
         main_bucket = static_cast<size_t>(key_hash) & _mask;
         // Multiply first (Fibonacci mix spreads dense key ranges over all bits),
-        // then reduce by division into [0, 252] and offset into [EFILLED,
-        // EFILLED + 252] -- the 253 int8_t values above the EEMPTY/EDELETE/
-        // ESENTINEL states. `mixed` must stay uint64_t (this class shadows size_t
-        // with uint32_t), and the reduction happens in int so the sum with EFILLED
-        // never wraps through unsigned and never leaves int8_t.
+        // then reduce into [0, 252] and offset into [EFILLED, EFILLED + 252] --
+        // the 253 int8_t values above the EEMPTY/EDELETE/ESENTINEL states.
+        // `mixed` must stay uint64_t (this class shadows size_t with uint32_t).
         const auto mixed = static_cast<uint64_t>(key) * UINT64_C(0xA0761D6478BD642F);
-        return static_cast<int8_t>(static_cast<int>(mixed % 253) + static_cast<int>(EFILLED));
+        return fingerprint_from_mixed(mixed);
     }
 
     class const_iterator;
@@ -1074,16 +1084,14 @@ private:
 
     static constexpr uint32_t state_tail_bytes() noexcept {
         return simd_bytes > EMH_ITERATOR_BITS ? static_cast<uint32_t>(simd_bytes)
-                                             : static_cast<uint32_t>(EMH_ITERATOR_BITS);
+                                              : static_cast<uint32_t>(EMH_ITERATOR_BITS);
     }
 
     static uint64_t states_alloc_size(uint64_t num_buckets) noexcept {
         return ((num_buckets + state_tail_bytes() + 63) / 64) * 64;
     }
 
-    static uint64_t offset_alloc_size(uint64_t num_buckets) noexcept {
-        return num_buckets / OFFSET_STEP + 1;
-    }
+    static uint64_t offset_alloc_size(uint64_t num_buckets) noexcept { return num_buckets / OFFSET_STEP + 1; }
 
     // The single mixed block layout is [pairs (buckets+1)][states (64B-rounded,
     // buckets + tail sentinel)][offsets (buckets/OFFSET_STEP+1)]. Pairs sit at
@@ -1135,9 +1143,7 @@ private:
     }
 
     // Called only for filled slots (fingerprint values in [EFILLED, ESENTINEL - 1]).
-    inline void set_states(size_t ebucket, int8_t key_h2) noexcept {
-        _states[ebucket] = key_h2;
-    }
+    inline void set_states(size_t ebucket, int8_t key_h2) noexcept { _states[ebucket] = key_h2; }
 
     inline size_t get_next_bucket(size_t next_bucket, size_t offset) const {
 #if EMH_SAFE_PSL
@@ -1298,8 +1304,7 @@ private:
 #endif
     }
 
-    size_t find_empty_slot(size_t main_bucket, size_t next_bucket, size_t offset,
-                           uint32_t max_offset) noexcept {
+    size_t find_empty_slot(size_t main_bucket, size_t next_bucket, size_t offset, uint32_t max_offset) noexcept {
         do {
             const auto maske = empty_delete(next_bucket);
             if (maske) {

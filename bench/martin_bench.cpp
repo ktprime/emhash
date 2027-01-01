@@ -411,8 +411,9 @@ static bool mb_case_default_allows(int case_no, const char* id) {
 }
 
 static void init_show_name() {
+    const bool single_map = MB_ONE_MAP_S[0] != '\0';
     for (const auto& m : g_map_info) {
-        if (m.compiled && m.enabled_default)
+        if (m.compiled && (m.enabled_default || single_map))
             show_name.emplace(m.id, m.display);
     }
 }

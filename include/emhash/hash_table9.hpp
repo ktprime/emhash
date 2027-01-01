@@ -3,7 +3,7 @@
 //
 // Licensed under the MIT License <http://opensource.org/licenses/MIT>.
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2021-2026 Huang Yuanbing & bailuzhou AT 163.com
+// Copyright (c) 2021-2027 Huang Yuanbing & bailuzhou AT 163.com
 //
 // Permission is hereby granted, free of charge, to any person obtaining a copy
 // of this software and associated documentation files (the "Software"), to deal
@@ -317,31 +317,69 @@ inline uint64_t hash_int(uint64_t x) noexcept {
     auto lo = static_cast<uint64_t>(r);
     auto hi = static_cast<uint64_t>(r >> 64U);
     return lo ^ hi;
+#elif defined(_MSC_VER) && defined(_M_X64)
+    unsigned __int64 hi;
+    const unsigned __int64 lo = _umul128(x, 0x9E3779B97F4A7C15ULL, &hi);
+    return static_cast<uint64_t>(lo ^ hi);
 #else
-    uint64_t hi = x >> 32U, lo = x & 0xFFFFFFFFULL;
-    hi *= 0x9E3779B97F4A7C15ULL;
-    lo *= 0x9E3779B97F4A7C15ULL;
-    lo += hi << 32U;
-    hi += lo >> 32U;
-    return hi ^ lo;
+    // Portable 64x64 -> 128 multiply using 32-bit limbs.
+    const uint64_t k = 0x9E3779B97F4A7C15ULL;
+    const uint64_t lo = x & 0xFFFFFFFFULL;
+    const uint64_t hi = x >> 32U;
+    const uint64_t klo = k & 0xFFFFFFFFULL;
+    const uint64_t khi = k >> 32U;
+    const uint64_t p0 = lo * klo;
+    const uint64_t p1 = lo * khi;
+    const uint64_t p2 = hi * klo;
+    const uint64_t p3 = hi * khi;
+    const uint64_t mid = (p0 >> 32U) + (p1 & 0xFFFFFFFFULL) + (p2 & 0xFFFFFFFFULL);
+    const uint64_t low = (p0 & 0xFFFFFFFFULL) | (mid << 32U);
+    const uint64_t high = p3 + (p1 >> 32U) + (p2 >> 32U) + (mid >> 32U);
+    return low ^ high;
 #endif
 }
 
 // Detail-level default hasher specialization for machine integers / pointers:
 // use hash_int above and declare is_avalanching so hash_key2 skips mix64.
-template <typename T> struct hash {
+template <typename T, typename Enable = void> struct hash {
     auto operator()(T const& x) const noexcept -> std::size_t { return static_cast<std::size_t>(::std::hash<T>{}(x)); }
 };
-template <> struct hash<std::uint64_t> {
+// All integral keys (bool, char, short, int, long, long long and unsigned
+// variants) go through hash_int: identity std::hash would otherwise force
+// mix64 on every lookup and insert.
+template <typename T> struct hash<T, std::enable_if_t<std::is_integral<T>::value>> {
     using is_avalanching = void;
-    auto operator()(std::uint64_t x) const noexcept -> std::size_t { return static_cast<std::size_t>(hash_int(x)); }
-};
-template <> struct hash<std::int64_t> {
-    using is_avalanching = void;
-    auto operator()(std::int64_t x) const noexcept -> std::size_t {
+    auto operator()(T x) const noexcept -> std::size_t {
         return static_cast<std::size_t>(hash_int(static_cast<std::uint64_t>(x)));
     }
 };
+// Default string hashers use emh_wyhash and declare is_avalanching, so the
+// default HashMap<std::string, V> avoids std::hash<string> (byte-at-a-time FNV
+// on MSVC) and the mix64 step on every lookup.
+template <typename CharT, typename Traits, typename Alloc> struct hash<std::basic_string<CharT, Traits, Alloc>, void> {
+    using is_avalanching = void;
+    auto operator()(const std::basic_string<CharT, Traits, Alloc>& s) const noexcept -> std::size_t {
+        return static_cast<std::size_t>(emh_wyhash(s.data(), s.size() * sizeof(CharT), 0));
+    }
+};
+template <typename CharT, typename Traits> struct hash<std::basic_string_view<CharT, Traits>, void> {
+    using is_avalanching = void;
+    auto operator()(std::basic_string_view<CharT, Traits> s) const noexcept -> std::size_t {
+        return static_cast<std::size_t>(emh_wyhash(s.data(), s.size() * sizeof(CharT), 0));
+    }
+};
+
+/// True when comparing two keys of this type is a function call (e.g. a
+/// std::string memcmp) rather than a register compare.  A lookup whose key
+/// compare is a call keeps the rare overflow walk out of line so the home
+/// path's live values are not spilled across the first compare.
+template <typename Key>
+struct key_compare_is_call : std::bool_constant<!std::is_trivially_copy_constructible<Key>::value> {};
+template <typename CharT, typename Traits, typename Alloc>
+struct key_compare_is_call<std::basic_string<CharT, Traits, Alloc>> : std::true_type {};
+template <typename CharT, typename Traits>
+struct key_compare_is_call<std::basic_string_view<CharT, Traits>> : std::true_type {};
+template <typename Key> inline constexpr bool key_compare_is_call_v = key_compare_is_call<Key>::value;
 
 } // namespace detail
 
@@ -496,17 +534,22 @@ private:
 // moved element with a read instead of a second hash + probe.  Costs 4 bytes
 // per element and 3-11% on insert, and buys 24-41% on erase at 5M keys; it is
 // therefore on automatically once the value is large enough for the extra
-// array to be a small fraction of the table.  Override with
-// -DEMH9_ERASE_COORD=0 (off) or 1 (force on).
+// array to be a small fraction of the table and the key is trivially copy
+// constructible.  Override with -DEMH9_ERASE_COORD=0 (off) or 1 (force on).
 #ifndef EMH9_ERASE_COORD
 #define EMH9_ERASE_COORD -1
 #endif
 
 #define EMH9_ASSERT(x) assert(x)
 
-    /// auto: 4 bytes per element is <= 12.5% of a 32-byte value slot; below
-    /// that the insert-side cost of the extra array outweighs the erase win.
-    static constexpr bool kEraseCoord = EMH9_ERASE_COORD >= 0 ? (EMH9_ERASE_COORD != 0) : (sizeof(value_type) >= 32);
+    /// auto: 4 bytes per element is <= 12.5% of a 32-byte value slot, and the
+    /// key must be cheap to re-hash/re-probe.  Non-trivial keys such as
+    /// std::string are excluded even when the value is large (pair<string,int>
+    /// is 40 bytes): for them the extra array traffic costs more than the
+    /// saved probe.
+    static constexpr bool kEraseCoord =
+        EMH9_ERASE_COORD >= 0 ? (EMH9_ERASE_COORD != 0)
+                              : (sizeof(value_type) >= 32 && std::is_trivially_copy_constructible_v<key_type>);
 
     static constexpr std::size_t kArenaAlign = alignof(value_type) > alignof(group_block) ? alignof(value_type)
                                                                                           : alignof(group_block);
@@ -1234,14 +1277,14 @@ private:
     // reloading the member on every element (the loop's stores can alias `_hasher`).
     template <typename K> [[nodiscard]] static uint64_t hash_key_with(const HashT& hash_fn, const K& key) {
         const uint64_t h = hash_of(hash_fn, key);
-        // A murmur3-style finalizer costs two multiplies and buys the property
-        // the index depends on: every key bit reaches every hash bit.  Without
-        // it, keys that differ only in bits 16..31 (multiples of 65536, say)
-        // would share a fingerprint byte, and each probe would compare all
-        // sixteen slots.  A hasher that already avalanches is left alone.
+        // A single-multiply MUM finalizer (hash_int) gives every key bit a
+        // path to every hash bit.  Without it, keys that differ only in bits
+        // 16..31 (multiples of 65536, say) would share a fingerprint byte, and
+        // each probe would compare all sixteen slots.  A hasher that already
+        // avalanches is left alone.
         if constexpr (detail::is_avalanching_v<HashT>)
             return h;
-        return detail::mix64(h);
+        return detail::hash_int(h);
     }
 
     template <typename K> [[nodiscard]] uint64_t hash_key(const K& key) const { return hash_key_with(_hasher, key); }
@@ -1700,6 +1743,34 @@ private:
     /// value, so that a following erase does not have to probe for it again.
     /// Callers that only need the value index let the two stores be removed.
     template <typename K>
+    EMH9_NOINLINE size_type index_of_far(uint64_t hash, const K& key, uint32_t home, uint32_t fw, uint32_t& group_out,
+                                         uint32_t& slot_out) const {
+        const uint8_t cls = static_cast<uint8_t>(hash) & 7;
+        uint32_t g = home;
+        uint32_t step = 0;
+        for (size_type visited = 1; visited < _num_groups; ++visited) {
+            g = (g + (++step)) & static_cast<uint32_t>(_mask);
+            const group_block& b = _blocks[g];
+            detail::prefetch_group(&b);
+            uint32_t mask = detail::match_fingerprint(b.fingerprints, fw);
+            while (mask) {
+                const uint32_t i = detail::ctz32(mask);
+                mask &= mask - 1;
+                const size_type idx = b.index[i];
+                if (EMH_LIKELY(eq_key(_pairs[idx].first, key))) {
+                    group_out = g;
+                    slot_out = i;
+                    return idx;
+                }
+            }
+            // No key of this class probed past this group.
+            if (overflow_of(b, cls) == 0)
+                return INVALID;
+        }
+        return INVALID;
+    }
+
+    template <typename K>
     EMH9_FORCEINLINE size_type index_of(uint64_t hash, const K& key, uint32_t& group_out, uint32_t& slot_out) const {
         if (EMH_UNLIKELY(_num_groups == 0))
             return INVALID;
@@ -1729,13 +1800,45 @@ private:
         if (overflow_of(hb, cls) == 0)
             return INVALID;
 
+        if constexpr (detail::key_compare_is_call_v<std::decay_t<K>>) {
+            return index_of_far(hash, key, home, fw, group_out, slot_out);
+        } else {
+            uint32_t g = home;
+            uint32_t step = 0;
+            for (size_type visited = 1; visited < _num_groups; ++visited) {
+                g = (g + (++step)) & static_cast<uint32_t>(_mask);
+                const group_block& b = _blocks[g];
+                detail::prefetch_group(&b);
+                mask = detail::match_fingerprint(b.fingerprints, fw);
+                while (mask) {
+                    const uint32_t i = detail::ctz32(mask);
+                    mask &= mask - 1;
+                    const size_type idx = b.index[i];
+                    if (EMH_LIKELY(eq_key(_pairs[idx].first, key))) {
+                        group_out = g;
+                        slot_out = i;
+                        return idx;
+                    }
+                }
+                // No key of this class probed past this group.
+                if (overflow_of(b, cls) == 0)
+                    return INVALID;
+            }
+            return INVALID;
+        }
+    }
+
+    template <typename K>
+    EMH9_NOINLINE bool find_slot_far(uint64_t hash, const K& key, uint32_t home, uint32_t fw, uint32_t& group_out,
+                                     uint32_t& slot_out) const {
+        const uint8_t cls = static_cast<uint8_t>(hash) & 7;
         uint32_t g = home;
         uint32_t step = 0;
         for (size_type visited = 1; visited < _num_groups; ++visited) {
             g = (g + (++step)) & static_cast<uint32_t>(_mask);
             const group_block& b = _blocks[g];
             detail::prefetch_group(&b);
-            mask = detail::match_fingerprint(b.fingerprints, fw);
+            uint32_t mask = detail::match_fingerprint(b.fingerprints, fw);
             while (mask) {
                 const uint32_t i = detail::ctz32(mask);
                 mask &= mask - 1;
@@ -1743,14 +1846,14 @@ private:
                 if (EMH_LIKELY(eq_key(_pairs[idx].first, key))) {
                     group_out = g;
                     slot_out = i;
-                    return idx;
+                    return true;
                 }
             }
             // No key of this class probed past this group.
             if (overflow_of(b, cls) == 0)
-                return INVALID;
+                return false;
         }
-        return INVALID;
+        return false;
     }
 
     template <typename K>
@@ -1780,28 +1883,32 @@ private:
         if (overflow_of(hb, cls) == 0)
             return false;
 
-        uint32_t g = home;
-        uint32_t step = 0;
-        for (size_type visited = 1; visited < _num_groups; ++visited) {
-            g = (g + (++step)) & static_cast<uint32_t>(_mask);
-            const group_block& b = _blocks[g];
-            detail::prefetch_group(&b);
-            mask = detail::match_fingerprint(b.fingerprints, fw);
-            while (mask) {
-                const uint32_t i = detail::ctz32(mask);
-                mask &= mask - 1;
-                const size_type idx = b.index[i];
-                if (EMH_LIKELY(eq_key(_pairs[idx].first, key))) {
-                    group_out = g;
-                    slot_out = i;
-                    return true;
+        if constexpr (detail::key_compare_is_call_v<std::decay_t<K>>) {
+            return find_slot_far(hash, key, home, fw, group_out, slot_out);
+        } else {
+            uint32_t g = home;
+            uint32_t step = 0;
+            for (size_type visited = 1; visited < _num_groups; ++visited) {
+                g = (g + (++step)) & static_cast<uint32_t>(_mask);
+                const group_block& b = _blocks[g];
+                detail::prefetch_group(&b);
+                mask = detail::match_fingerprint(b.fingerprints, fw);
+                while (mask) {
+                    const uint32_t i = detail::ctz32(mask);
+                    mask &= mask - 1;
+                    const size_type idx = b.index[i];
+                    if (EMH_LIKELY(eq_key(_pairs[idx].first, key))) {
+                        group_out = g;
+                        slot_out = i;
+                        return true;
+                    }
                 }
+                // No key of this class probed past this group.
+                if (overflow_of(b, cls) == 0)
+                    return false;
             }
-            // No key of this class probed past this group.
-            if (overflow_of(b, cls) == 0)
-                return false;
+            return false;
         }
-        return false;
     }
 
     /// Locate the index slot holding value index `idx`, comparing index entries
@@ -1871,7 +1978,7 @@ private:
         for (size_type value_idx = 0; value_idx < n; ++value_idx) {
             uint64_t h = static_cast<uint64_t>(hash_fn(pairs[value_idx].first));
             if constexpr (!detail::is_avalanching_v<HashT>)
-                h = detail::mix64(h);
+                h = detail::hash_int(h);
             const uint32_t fw = detail::fingerprint_words[static_cast<uint8_t>(h)];
             const uint8_t cls = static_cast<uint8_t>(h) & 7;
             uint32_t g = static_cast<uint32_t>(home_of(h, mask));
@@ -2006,32 +2113,37 @@ private:
     EMH9_NOINLINE slot_pos insert_impl_far(uint64_t hash, uint32_t home, uint8_t fp, const K& key,
                                            Ctor& construct_value) {
         const uint8_t cls = static_cast<uint8_t>(hash) & 7;
-        uint32_t g = home;
-        uint32_t step = 0;
-        for (size_type visited = 0; visited < _num_groups; ++visited) {
-            const group_block& b = _blocks[g];
-            detail::prefetch_group(&b);
-            uint32_t mask = detail::match_byte(b.fingerprints, fp);
-            while (mask) {
-                const uint32_t i = detail::ctz32(mask);
-                mask &= mask - 1;
-                const size_type idx = b.index[i];
-                if (eq_key(_pairs[idx].first, key)) {
+        // insert_core already probed the home group (or the table was just
+        // created empty), so only continue past it when the home group reports
+        // an overflow for this hash class.
+        if (overflow_of(_blocks[home], cls) != 0) {
+            uint32_t g = home;
+            uint32_t step = 0;
+            for (size_type visited = 1; visited < _num_groups; ++visited) {
+                g = (g + (++step)) & static_cast<uint32_t>(_mask);
+                const group_block& b = _blocks[g];
+                detail::prefetch_group(&b);
+                uint32_t mask = detail::match_byte(b.fingerprints, fp);
+                while (mask) {
+                    const uint32_t i = detail::ctz32(mask);
+                    mask &= mask - 1;
+                    const size_type idx = b.index[i];
+                    if (eq_key(_pairs[idx].first, key)) {
 #if EMH9_HOME_RELOCATE
-                    if (g != home) {
-                        const uint32_t lane = relocate_home(home, g, i);
-                        if (lane != static_cast<uint32_t>(INVALID))
-                            return {home, lane, idx, false};
-                    }
+                        if (g != home) {
+                            const uint32_t lane = relocate_home(home, g, i);
+                            if (lane != static_cast<uint32_t>(INVALID))
+                                return {home, lane, idx, false};
+                        }
 #endif
-                    return {g, i, idx, false};
+                        return {g, i, idx, false};
+                    }
                 }
+                // No key of this class probed past this group, so the key
+                // cannot be further along the sequence.
+                if (overflow_of(b, cls) == 0)
+                    break;
             }
-            // No key of this class probed past this group, so the key cannot be
-            // further along the sequence.
-            if (overflow_of(b, cls) == 0)
-                break;
-            g = (g + (++step)) & static_cast<uint32_t>(_mask);
         }
 
         // Known absent: place it at the first group with a free slot, counting
@@ -2092,28 +2204,48 @@ private:
     // erase core
     // ------------------------------------------------------------------
     template <typename K> EMH_INLINE size_type erase_key(uint64_t hash, const K& key) {
-        uint32_t g, i;
-        if (!find_slot(hash, key, g, i))
-            return 0;
-        const size_type last = _num_filled - 1;
-        uint32_t moved_g = 0, moved_i = 0;
-        if (_blocks[g].index[i] != last) {
-            if constexpr (kEraseCoord) {
-                // The moved element's slot is recorded, so repointing it is a
-                // read instead of a second hash + probe.
-                const uint32_t c = _coords[last];
-                moved_g = c / GROUP_SIZE;
-                moved_i = c % GROUP_SIZE;
-                EMH9_ASSERT(_blocks[moved_g].index[moved_i] == last);
-            } else {
-                slot_of_value(hash_key(_pairs[last].first), last, moved_g, moved_i);
+        if constexpr (!kEraseCoord && detail::key_compare_is_call_v<std::decay_t<key_type>>) {
+            // For keys with a call-compare (e.g. std::string) hash the tail key
+            // before probing: that load is independent of the probe below, so
+            // one stall pays for both (same as erase(iterator)).
+            uint64_t moved_hash = 0;
+            if (_num_filled)
+                moved_hash = hash_key(_pairs[_num_filled - 1].first);
+            uint32_t g, i;
+            if (!find_slot(hash, key, g, i))
+                return 0;
+            const size_type last = _num_filled - 1;
+            uint32_t moved_g = 0, moved_i = 0;
+            if (_blocks[g].index[i] != last)
+                slot_of_value(moved_hash, last, moved_g, moved_i);
+            unmark_path(_blocks, _num_groups, _mask, static_cast<uint8_t>(hash) & 7,
+                        static_cast<uint32_t>(home_of(hash, _mask)), g);
+            erase_slot(g, i, moved_g, moved_i);
+            return 1;
+        } else {
+            uint32_t g, i;
+            if (!find_slot(hash, key, g, i))
+                return 0;
+            const size_type last = _num_filled - 1;
+            uint32_t moved_g = 0, moved_i = 0;
+            if (_blocks[g].index[i] != last) {
+                if constexpr (kEraseCoord) {
+                    // The moved element's slot is recorded, so repointing it is a
+                    // read instead of a second hash + probe.
+                    const uint32_t c = _coords[last];
+                    moved_g = c / GROUP_SIZE;
+                    moved_i = c % GROUP_SIZE;
+                    EMH9_ASSERT(_blocks[moved_g].index[moved_i] == last);
+                } else {
+                    slot_of_value(hash_key(_pairs[last].first), last, moved_g, moved_i);
+                }
             }
+            // The element no longer probes past the groups it overflowed through.
+            unmark_path(_blocks, _num_groups, _mask, static_cast<uint8_t>(hash) & 7,
+                        static_cast<uint32_t>(home_of(hash, _mask)), g);
+            erase_slot(g, i, moved_g, moved_i);
+            return 1;
         }
-        // The element no longer probes past the groups it overflowed through.
-        unmark_path(_blocks, _num_groups, _mask, static_cast<uint8_t>(hash) & 7,
-                    static_cast<uint32_t>(home_of(hash, _mask)), g);
-        erase_slot(g, i, moved_g, moved_i);
-        return 1;
     }
 
     /// Free the index slot at (g, i), swap the last value into the hole and

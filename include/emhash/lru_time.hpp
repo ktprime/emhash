@@ -1,7 +1,7 @@
 // emhash LRU cache (time-based eviction)
 // https://github.com/ktprime/emhash
 // SPDX-License-Identifier: Unlicense OR MIT-0
-// Copyright (c) 2019-2026 Huang Yuanbing bailuzhou@163.com
+// Copyright (c) 2019-2027 Huang Yuanbing bailuzhou@163.com
 
 // From
 // NUMBER OF PROBES / LOOKUP       Successful            Unsuccessful
