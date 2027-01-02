@@ -73,14 +73,30 @@ own `scripts/ab/` tree and optional dependencies.
 
 ## mbench (`martin_bench.cpp`)
 
-15 workload cases modeled on Martin Ankerl's unordered_map benchmark. Cases and
+20 workload cases: 17 modeled on Martin Ankerl's unordered_map benchmark plus 3
+application-scenario cases (18 `wordFreq` Zipf word counting, 19 `hashJoin`
+star-schema build/probe aggregation, 20 `gameAoi` MMO AOI spatial hash grid with
+move/erase/3x3 neighbor queries). Cases and
 maps are registered in two tables at the top of `martin_bench.cpp`
 (`MB_MAP_LIST` and `g_cases`); the dispatcher instantiates every enabled
 `bench_x<Map>` once, so adding a table is one X-macro line and adding a case is
 one wrapper plus one `run_case` entry.
 
+Workload sizes are controlled by three presets: `--mode=fast` (scale 1/32,
+quick smoke), `--mode=normal` (scale 1/8, default), and `--mode=full` (scale 1,
+original sizes). A custom factor can be passed with `--scale=0.05` (0, 1].
+Case sizes are calibrated against boost flat in normal mode: each top-level
+case targets roughly 1 s on boost (staying well inside the 0.3–30 s window,
+with full mode still under 30 s); multi-tier sub-tests (the smaller
+`randomFind` and `insert` tiers) can individually finish faster; the 0.3 s floor
+applies to case aggregates. Case 15 (`udb3`) alternates update segments and
+insert/erase segments so both code paths run under the default seed.
+
 ```bash
-./mbench                      # all cases
+./mbench                      # all cases at normal (1/8) scale
+./mbench --mode=fast          # quick smoke run (1/32 sizes)
+./mbench --mode=full          # original full-size workload
+./mbench --scale=0.05         # custom scale factor (overrides --mode)
 ./mbench -b6e8                # cases 6..8 (insert / insert-erase / distinct)
 ./mbench --iter=3             # repeat the suite 3x, report best/median/stddev
 ./mbench --lf=8               # max_load_factor 0.8 (tenths)
@@ -92,29 +108,50 @@ make mb ONE=emhash9           # single-map binary (or -DMB_ONE_MAP=emhash9)
 
 | Option | Meaning |
 |---|---|
-| `-b<n>e<m>` | run cases n..m (1-15; the list is printed at startup) |
+| `-b<n>e<m>` | run cases n..m (1-20; the list is printed at startup). Adversarial stress cases 12/13 (`InsertEraseContinue` / `InsertEraseBegin`), 16 (`HoleFragmentation`) and 17 (`HashClustered`) are skipped by default and only run when explicitly included via `-b`/`-e` |
+| `-i` | toggle the indivi group (`flat_u`/`flat_w`) together |
 | `--maps=a,b` | run only these registry ids (replaces the default set) |
 | `--list-maps` | print registry ids and whether each is enabled/compiled |
 | `--iter=N` | repeat the suite N times and aggregate |
 | `--warmup=N` | warm-up iterations before timing |
-| `--lf=N` | max load factor N/10 |
+| `--lf=N` | max load factor: tenths (`8`) or fraction (`0.8`). Ignored by `absl`, `boost` and indivi maps (noted in the config line/HTML; warns on stderr only when `--lf`/`-l` is explicitly passed) |
+| `--mode=fast\|normal\|full` | workload scale preset: `fast` = 1/32, `normal` = 1/8 (default), `full` = 1 (original sizes) |
+| `--scale=F` | custom workload scale in `(0, 1]`, overrides `--mode` |
 | `--no-reserve` | skip the `reserve()` variants |
-| `--format=csv\|json` | format of the results file |
-| `--output=FILE` | results file (default `mbench_results.csv`; empty disables it) |
-| `--output-dir=DIR` | additionally append one CSV per case: `DIR/<NN>_<case>.csv` |
+| `--format=html\|csv\|json\|text` | extra export format (default `html`; `text` = console only) |
+| `--output=FILE` | export file (default `mbench_results_<YYYYMMDD_HHMMSS>.<format>`; empty disables it) |
+| `--output-dir=DIR` | additionally append one aggregated CSV per case: `DIR/<NN>_<case>.csv` |
+| `-h`, `--help` | print usage and exit |
 
 `MB_ONE_MAP=<id|index>` (Makefile `ONE=`, CMake `-DMB_ONE_MAP=...`) discards
 all other maps at compile time via `if constexpr`, so their benchmark templates
 are never instantiated. This cuts compile/LTO time and binary size for
 one-map-per-run A/B comparisons; the index is the `--list-maps` row number.
+In single-map builds cross-map `check_consistent` comparisons are inactive
+(only built-in absolute `verify` checks apply; cases with per-scale `n` checks
+only assert their absolute constants at `--mode=full`), and startup prints a
+note saying so.
 
-Every run writes all cases to `mbench_results.csv` (CSV in the default text
-mode, JSON with `--format=json`), with columns
+The aggregated best/median/stddev table is always printed as text. In
+addition, every run exports all cases to one timestamped file (so runs do not
+overwrite each other): HTML by default
+(`mbench_results_<YYYYMMDD_HHMMSS>.html`, a standalone report with one
+horizontal bar chart per workload group plus an overall geometric-mean
+ranking with each case weighted equally (multi-tier cases are aggregated to
+one case-level mean first); adversarial stress cases `InsertEraseBegin` /
+`InsertEraseContinue` / `HoleFragmentation` / `HashClustered`
+are skipped by default, and when explicitly enabled with `-b`/`-e` are shown
+in their own section and excluded from the overall ranking; maps
+missing a workload group are listed separately as partial coverage instead of
+being ranked against full-coverage maps), or CSV/JSON with `--format=csv|json`,
+with columns
 `Test,HashMap,Time,Median,StdDev,Operations,Throughput,LoadFactor,MapSize,MemBytes`.
+`--format=text` prints only the console text; `--output=FILE` uses an explicit
+filename and `--output=` disables the export.
 `--output-dir` is the convenient form for charting one workload: the per-case
-file only holds that case's rows, so pandas/gnuplot/Excel can plot `Time` vs
-`HashMap` directly. Rows are appended, which keeps `--iter` repetitions and
-re-runs in the same file.
+file only holds that case's aggregated rows (same best/median/stddev columns as
+the main file), so pandas/gnuplot/Excel can plot `Time` vs `HashMap` directly.
+Appending keeps re-runs in the same file.
 
 ### Windows build
 

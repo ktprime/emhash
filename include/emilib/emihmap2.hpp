@@ -54,7 +54,12 @@ constexpr static float EMH_MIN_LOAD_FACTOR = 0.25f;
 constexpr static float EMH_MAX_LOAD_FACTOR = 0.999f;
 
 constexpr static uint8_t MAP_BITS = 253;
-constexpr static uint8_t EMPTY_OFFSET = 0;
+#if EMH_SAFE_PSL == 2
+using OffsetType = uint16_t;
+#else
+using OffsetType = uint8_t;
+#endif
+constexpr static OffsetType EMPTY_OFFSET = 0;
 
 // Optional lightweight instrumentation for measuring how often the separate
 // offset array is consulted. Disabled by default (no code or overhead).
@@ -69,7 +74,8 @@ struct OffsetStats {
 inline OffsetStats g_offset_stats;
 #endif
 
-// Offset bounds are stored one byte per OFFSET_STEP buckets. Override with
+// Offset bounds are stored one OffsetType per OFFSET_STEP buckets (uint8_t by
+// default, uint16_t when EMH_SAFE_PSL == 2). Override with
 // -DEMH_OFFSET_STEP=N (N in {4,8,16,...}) for A/B analysis; default 8.
 #if EMH_OFFSET_STEP == 0
 constexpr static uint8_t OFFSET_STEP = 8;
@@ -155,17 +161,21 @@ public:
     using key_equal = EqT;
     using allocator_type = AllocT;
 
-    // Map a well-mixed 64-bit hash to one of the 253 fingerprint values
-    // [EFILLED, EFILLED + 252] without the expensive 64-bit modulo by 253.
-    // Multiply-high by 253 keeps the value in [0, 252] and compiles to a single
-    // mulx on 64-bit targets; the 32-bit fallback uses the high 32 bits.
+    // Map a Fibonacci-mixed 64-bit value to one of the 253 fingerprint values
+    // [EFILLED, EFILLED + 252] with a top-byte fold instead of a modulo/mul-high.
     static EMH_INLINE int8_t fingerprint_from_mixed(uint64_t mixed) noexcept {
-#if defined(__SIZEOF_INT128__)
-        const auto fp = static_cast<uint64_t>((static_cast<unsigned __int128>(mixed) * 253u) >> 64);
-#else
-        const auto fp = (static_cast<uint64_t>(static_cast<uint32_t>(mixed >> 32)) * 253u) >> 32;
-#endif
-        return static_cast<int8_t>(static_cast<int>(fp) + static_cast<int>(EFILLED));
+        const auto fp = static_cast<int>(mixed >> 56);
+        return static_cast<int8_t>(fp - 3 * (fp >= 253) + static_cast<int>(EFILLED));
+    }
+
+    // Spread the hasher output over the full bucket space instead of using its
+    // low bits directly: weak/low-bit-focused hashers (and dense integer keys)
+    // otherwise collapse every key into a small subset of home buckets, turning
+    // the probe sequence into long strides across the table.
+    static EMH_INLINE uint64_t mix_hash(uint64_t key_hash) noexcept { return key_hash * UINT64_C(0x9E3779B97F4A7C15); }
+
+    static EMH_INLINE size_t main_bucket_from_hash(uint64_t key_hash) noexcept {
+        return static_cast<size_t>(mix_hash(key_hash) >> 32);
     }
 
     template <typename UType, typename std::enable_if<!std::is_integral<UType>::value, int8_t>::type = 0>
@@ -175,23 +185,45 @@ public:
             EMH_MSAN_UNPOISON(key.data(), key.size());
         }
         const auto key_hash = _hasher(key);
-        main_bucket = static_cast<size_t>(key_hash) & _mask;
-        // Mix before taking the high bits so hashers that return small values
-        // still spread across all 253 fingerprint buckets.
-        // const auto mixed = static_cast<uint64_t>(key_hash) * UINT64_C(0x9E3779B97F4A7C15);
-        return fingerprint_from_mixed(key_hash);
+        if constexpr (emilib_is_avalanching<HashT>::value) {
+            const auto uhash = static_cast<uint64_t>(key_hash);
+            main_bucket = static_cast<size_t>(uhash) & _mask;
+            int h8;
+            if constexpr (sizeof(key_hash) >= 8)
+                h8 = static_cast<int>(uhash >> 56);
+            else
+                h8 = static_cast<int>((uhash >> 24) & 0xFF);
+            return static_cast<int8_t>(h8 - 3 * (h8 >= 253) + static_cast<int>(EFILLED));
+        } else {
+            const auto mixed = static_cast<uint64_t>(key_hash) * UINT64_C(0x9E3779B97F4A7C15);
+            main_bucket = static_cast<size_t>(mixed >> 32) & _mask;
+            const auto h8 = static_cast<int>(mixed >> 56);
+            return static_cast<int8_t>(h8 - 3 * (h8 >= 253) + static_cast<int>(EFILLED));
+        }
     }
 
     template <typename UType, typename std::enable_if<std::is_integral<UType>::value, int8_t>::type = 0>
     EMH_INLINE int8_t hash_key2(size_t& main_bucket, const UType& key) const {
+        EMH_MSAN_UNPOISON(&key, sizeof(key));
         const auto key_hash = _hasher(key);
-        main_bucket = static_cast<size_t>(key_hash) & _mask;
-        // Multiply first (Fibonacci mix spreads dense key ranges over all bits),
-        // then reduce into [0, 252] and offset into [EFILLED, EFILLED + 252] --
-        // the 253 int8_t values above the EEMPTY/EDELETE/ESENTINEL states.
-        // `mixed` must stay uint64_t (this class shadows size_t with uint32_t).
-        const auto mixed = static_cast<uint64_t>(key) * UINT64_C(0xA0761D6478BD642F);
-        return fingerprint_from_mixed(mixed);
+        if constexpr (emilib_is_avalanching<HashT>::value) {
+            const auto uhash = static_cast<uint64_t>(key_hash);
+            main_bucket = static_cast<size_t>(uhash) & _mask;
+            int h8;
+            if constexpr (sizeof(key_hash) >= 8)
+                h8 = static_cast<int>(uhash >> 56);
+            else
+                h8 = static_cast<int>((uhash >> 24) & 0xFF);
+            return static_cast<int8_t>(h8 - 3 * (h8 >= 253) + static_cast<int>(EFILLED));
+        } else {
+            const auto mixed = static_cast<uint64_t>(key_hash) * UINT64_C(0x9E3779B97F4A7C15);
+            main_bucket = static_cast<size_t>(mixed >> 32) & _mask;
+            // Fingerprint from the raw key (Fibonacci multiply + top-byte fold) so it
+            // stays independent of the hasher; `mixed` must stay uint64_t.
+            const auto key_mixed = static_cast<uint64_t>(key) * UINT64_C(0x9E3779B97F4A7C15);
+            const auto h8 = static_cast<int>(key_mixed >> 56);
+            return static_cast<int8_t>(h8 - 3 * (h8 >= 253) + static_cast<int>(EFILLED));
+        }
     }
 
     class const_iterator;
@@ -397,8 +429,7 @@ public:
                 HashMap tmp(other, other.get_allocator());
                 swap(tmp);
             } else {
-                HashMap tmp(other, get_allocator());
-                swap(tmp);
+                clone(other);
             }
         }
         return *this;
@@ -432,7 +463,7 @@ public:
             return;
         }
 
-        if (is_trivially_copyable()) {
+        if constexpr (is_trivially_copyable()) {
             if (other._num_buckets != _num_buckets) {
                 // Release the old block BEFORE zeroing _num_buckets: the deallocation element
                 // count is derived from it, so it must still hold the old capacity here.
@@ -925,13 +956,18 @@ public:
     }
 
     void dump_statics() const {
-        int off[256] = {0};
+#if EMH_SAFE_PSL == 2
+        constexpr size_t kOffsetBuckets = 65536;
+#else
+        constexpr size_t kOffsetBuckets = 256;
+#endif
+        int off[kOffsetBuckets] = {};
         const auto off_groups = offset_alloc_size(_num_buckets);
         for (int i = 0; i < off_groups; i++)
             off[_offset[i]]++;
 
         size_t total = 0, sums = 0, sumo = 0;
-        for (size_t i = 0; i < 256; i++) {
+        for (size_t i = 0; i < kOffsetBuckets; i++) {
             if (off[i] != EMPTY_OFFSET) {
                 total += static_cast<size_t>(off[i]);
                 sums += static_cast<size_t>(off[i]) * (i + 1);
@@ -990,7 +1026,7 @@ public:
         {
             // Sentinel key/value are never accessed (only _states ESENTINEL
             // controls iteration), so no placement-new needed for non-trivial types.
-            if (is_trivially_copyable())
+            if constexpr (is_trivially_copyable())
                 memset(reinterpret_cast<char*>(_pairs + num_buckets), 0, sizeof(PairT));
         }
 
@@ -1041,7 +1077,7 @@ public:
             set_states(bucket, st.fp);
             emh_construct_noexcept([&] { new (_pairs + bucket) PairT(std::move(src_pair)); });
             _num_filled++;
-            if (need_explicit_dtor())
+            if constexpr (need_explicit_dtor())
                 old_pairs[st.src_bucket].~PairT();
         }
         if (old_pairs != nullptr)
@@ -1053,7 +1089,7 @@ private:
     // convert to a bucket index and erase the wrong element)
     void _erase(size_t bucket) noexcept {
         _num_filled -= 1;
-        if (need_explicit_dtor())
+        if constexpr (need_explicit_dtor())
             _pairs[bucket].~PairT();
 
         // Always leave a tombstone. Reclaiming the slot as EEMPTY when bucket+1 is
@@ -1073,11 +1109,6 @@ private:
                 _offset[bucket] = EMPTY_OFFSET;
                 bucket = (bucket - 1) & _mask;
             }
-        }
-#elif 0
-        if (EMH_UNLIKELY(_num_filled == 0)) {
-            std::fill_n(_states, _num_buckets, State::EEMPTY);
-            std::fill_n(_offset, offset_alloc_size(_num_buckets), EMPTY_OFFSET);
         }
 #endif
     }
@@ -1125,19 +1156,24 @@ private:
 #if defined(EMILIB2_OFFSET_STATS) && EMILIB2_OFFSET_STATS
         ++g_offset_stats.offset_calls;
 #endif
-#if EMH_SAFE_PSL
-        if (EMH_UNLIKELY(_offset[main_bucket / OFFSET_STEP] > 128))
-            return (_offset[main_bucket / OFFSET_STEP] - 127) * 128;
-#endif
+#if EMH_SAFE_PSL == 2
         return _offset[main_bucket / OFFSET_STEP];
+#elif EMH_SAFE_PSL
+        const auto val = _offset[main_bucket / OFFSET_STEP];
+        if (EMH_UNLIKELY(val > 128))
+            return (val - 127) * 128;
+        return val;
+#else
+        return _offset[main_bucket / OFFSET_STEP];
+#endif
     }
 
     inline void set_offset(size_t main_bucket, uint32_t off) noexcept {
-#if EMH_SAFE_PSL
-        assert(off / 128 < 128);
+#if EMH_SAFE_PSL == 2
+        _offset[main_bucket / OFFSET_STEP] = static_cast<OffsetType>(off);
+#elif EMH_SAFE_PSL
         _offset[main_bucket / OFFSET_STEP] = off <= 128 ? off : 128 + off / 128;
 #else
-        assert(off < 255);
         _offset[main_bucket / OFFSET_STEP] = static_cast<uint8_t>(off);
 #endif
     }
@@ -1171,7 +1207,7 @@ private:
         auto next_bucket = main_bucket;
         size_t offset = 0, max_offset = 0;
 
-        if (1) {
+        {
             const auto vec = LOAD_UEPI8(reinterpret_cast<decltype(&simd_empty)>(&_states[next_bucket]));
             auto maskf = static_cast<size_t>(MOVEMASK_EPI8(CMPEQ_EPI8(vec, filled)));
             if (maskf) {
@@ -1189,11 +1225,10 @@ private:
 #if defined(EMILIB2_OFFSET_STATS) && EMILIB2_OFFSET_STATS
             ++g_offset_stats.find_offset_ops;
 #endif
-            if (0 == (max_offset = get_offset(main_bucket)))
-                return _num_buckets;
+            max_offset = get_offset(main_bucket);
         }
 
-        do {
+        while (offset < max_offset) {
             next_bucket = get_next_bucket(next_bucket, ++offset);
             const auto vec = LOAD_UEPI8(reinterpret_cast<decltype(&simd_empty)>(&_states[next_bucket]));
             auto maskf = static_cast<size_t>(MOVEMASK_EPI8(CMPEQ_EPI8(vec, filled)));
@@ -1205,12 +1240,7 @@ private:
                         return fbucket;
                 } while (maskf &= maskf - 1);
             }
-#if 0
-            const auto maske = static_cast<size_t>(MOVEMASK_EPI8(CMPEQ_EPI8(vec, simd_empty)));
-            if (maske != 0)
-                break;
-#endif
-        } while (offset < max_offset);
+        }
 
         return _num_buckets;
     }
@@ -1223,7 +1253,7 @@ private:
         bool stat_offset_used = false;
 #endif
         const auto required_buckets = static_cast<size_t>(static_cast<uint64_t>(_num_filled) * _mlf >> 28);
-        if (required_buckets >= _num_buckets)
+        if (EMH_UNLIKELY(required_buckets >= _num_buckets))
             rehash(required_buckets + 2);
 
         size_t main_bucket;
@@ -1305,19 +1335,16 @@ private:
     }
 
     size_t find_empty_slot(size_t main_bucket, size_t next_bucket, size_t offset, uint32_t max_offset) noexcept {
-        do {
+        for (;;) {
             const auto maske = empty_delete(next_bucket);
             if (maske) {
                 const auto ebucket = CTZ(maske) + next_bucket;
                 prefetch_heap_block(reinterpret_cast<char*>(&_pairs[ebucket]));
-                if (offset > max_offset)
-                    set_offset(main_bucket, offset);
+                set_offset(main_bucket, offset > max_offset ? offset : max_offset);
                 return ebucket;
             }
             next_bucket = get_next_bucket(next_bucket, ++offset);
-        } while (true);
-
-        return 0;
+        }
     }
 
     size_t find_first_slot(size_t next_bucket) const noexcept {
@@ -1339,7 +1366,7 @@ private:
     EMH_NO_UNIQUE_ADDRESS EqT _eq;
     EMH_NO_UNIQUE_ADDRESS PairAlloc _alloc;
     int8_t* _states = nullptr;
-    uint8_t* _offset = nullptr;
+    OffsetType* _offset = nullptr;
     PairT* _pairs = nullptr;
     size_t _num_buckets = 0;
     size_t _mask = 0;

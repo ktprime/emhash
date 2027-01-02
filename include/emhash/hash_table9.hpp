@@ -575,6 +575,11 @@ private:
     value_type* _pairs = nullptr;
     group_block* _blocks = nullptr;
     uint32_t* _coords = nullptr;
+    // Meta slot (group * GROUP_SIZE + slot) of the element most recently
+    // inserted; INVALID when there is none or the element was erased.  A
+    // following erase() of the same key validates the slot with one fingerprint
+    // check and skips the probe.
+    uint32_t _last_meta = INVALID;
     size_type _num_filled = 0;
     size_type _capacity = 0;   // value slots allocated in _pairs
     size_type _num_groups = 0; // power of two
@@ -603,12 +608,14 @@ public:
 
     HashMap(HashMap&& other) noexcept(std::is_nothrow_move_constructible<PairAlloc>::value)
         : _alloc(std::move(other._alloc)), _pairs(other._pairs), _blocks(other._blocks), _coords(other._coords),
-          _num_filled(other._num_filled), _capacity(other._capacity), _num_groups(other._num_groups),
-          _mask(other._mask), _max_filled(other._max_filled), _max_load_factor(other._max_load_factor),
-          _hasher(std::move(other._hasher)), _key_equal(std::move(other._key_equal)) {
+          _last_meta(other._last_meta), _num_filled(other._num_filled), _capacity(other._capacity),
+          _num_groups(other._num_groups), _mask(other._mask), _max_filled(other._max_filled),
+          _max_load_factor(other._max_load_factor), _hasher(std::move(other._hasher)),
+          _key_equal(std::move(other._key_equal)) {
         other._pairs = nullptr;
         other._blocks = nullptr;
         other._coords = nullptr;
+        other._last_meta = INVALID;
         other._num_filled = other._capacity = other._num_groups = other._mask = other._max_filled = 0;
     }
 
@@ -972,6 +979,7 @@ public:
         // destroyed first, then the complete index is zeroed.
         if (reset_after_destroy && !reset_before_destroy && _blocks)
             std::memset(_blocks, 0, sizeof(group_block) * _num_groups);
+        _last_meta = INVALID;
     }
 
     std::pair<iterator, bool> insert(const value_type& value) { return insert_value(value); }
@@ -1105,6 +1113,10 @@ public:
                 moved_g = c / GROUP_SIZE;
                 moved_i = c % GROUP_SIZE;
                 EMH9_ASSERT(_blocks[moved_g].index[moved_i] == last);
+            } else if (_last_meta != INVALID) {
+                moved_g = _last_meta / GROUP_SIZE;
+                moved_i = _last_meta % GROUP_SIZE;
+                EMH9_ASSERT(_blocks[moved_g].index[moved_i] == last);
             } else {
                 // The last key is hashed up front: that load is independent of
                 // the probe above, so one stall pays for both.
@@ -1217,6 +1229,7 @@ public:
         swap(_pairs, other._pairs);
         swap(_blocks, other._blocks);
         swap(_coords, other._coords);
+        swap(_last_meta, other._last_meta);
         swap(_num_filled, other._num_filled);
         swap(_capacity, other._capacity);
         swap(_num_groups, other._num_groups);
@@ -1453,6 +1466,7 @@ private:
             deallocate_coords(_coords, _capacity);
         }
         _coords = nullptr;
+        _last_meta = INVALID;
         _num_filled = _capacity = _num_groups = _mask = _max_filled = 0;
     }
 
@@ -1464,6 +1478,7 @@ private:
         _pairs = other._pairs;
         _blocks = other._blocks;
         _coords = other._coords;
+        _last_meta = other._last_meta;
         _num_filled = other._num_filled;
         _capacity = other._capacity;
         _num_groups = other._num_groups;
@@ -1473,6 +1488,7 @@ private:
         other._pairs = nullptr;
         other._blocks = nullptr;
         other._coords = nullptr;
+        other._last_meta = INVALID;
         other._num_filled = other._capacity = other._num_groups = other._mask = other._max_filled = 0;
     }
 
@@ -1524,6 +1540,7 @@ private:
         }
         _mask = other._mask;
         _num_filled = other._num_filled;
+        _last_meta = other._last_meta;
         refresh_max_filled();
         other.destroy_all();
     }
@@ -1601,6 +1618,7 @@ private:
         }
         _mask = other._mask;
         _num_filled = other._num_filled;
+        _last_meta = other._last_meta;
         refresh_max_filled();
     }
 
@@ -1680,6 +1698,7 @@ private:
         _capacity = cap;
         _num_groups = groups;
         _mask = nmask;
+        _last_meta = INVALID;
         refresh_max_filled();
     }
 
@@ -2088,6 +2107,7 @@ private:
                 t.index[slot] = _num_filled;
                 if constexpr (kEraseCoord)
                     set_coord(_num_filled, home, slot);
+                _last_meta = static_cast<uint32_t>(home * GROUP_SIZE + slot);
                 ++_num_filled;
                 if constexpr (WithPos)
                     return result_type(iterator(_pairs + (_num_filled - 1), home, slot), true);
@@ -2190,6 +2210,7 @@ private:
                 b.index[i] = _num_filled;
                 if constexpr (kEraseCoord)
                     set_coord(_num_filled, g, i);
+                _last_meta = static_cast<uint32_t>(g * GROUP_SIZE + i);
                 group_out = g;
                 slot_out = i;
                 return _num_filled++;
@@ -2208,16 +2229,24 @@ private:
             // For keys with a call-compare (e.g. std::string) hash the tail key
             // before probing: that load is independent of the probe below, so
             // one stall pays for both (same as erase(iterator)).
+            const bool have_last_meta = _last_meta != INVALID;
             uint64_t moved_hash = 0;
-            if (_num_filled)
+            if (!have_last_meta && _num_filled)
                 moved_hash = hash_key(_pairs[_num_filled - 1].first);
             uint32_t g, i;
             if (!find_slot(hash, key, g, i))
                 return 0;
             const size_type last = _num_filled - 1;
             uint32_t moved_g = 0, moved_i = 0;
-            if (_blocks[g].index[i] != last)
-                slot_of_value(moved_hash, last, moved_g, moved_i);
+            if (_blocks[g].index[i] != last) {
+                if (have_last_meta) {
+                    moved_g = _last_meta / GROUP_SIZE;
+                    moved_i = _last_meta % GROUP_SIZE;
+                    EMH9_ASSERT(_blocks[moved_g].index[moved_i] == last);
+                } else {
+                    slot_of_value(moved_hash, last, moved_g, moved_i);
+                }
+            }
             unmark_path(_blocks, _num_groups, _mask, static_cast<uint8_t>(hash) & 7,
                         static_cast<uint32_t>(home_of(hash, _mask)), g);
             erase_slot(g, i, moved_g, moved_i);
@@ -2235,6 +2264,10 @@ private:
                     const uint32_t c = _coords[last];
                     moved_g = c / GROUP_SIZE;
                     moved_i = c % GROUP_SIZE;
+                    EMH9_ASSERT(_blocks[moved_g].index[moved_i] == last);
+                } else if (_last_meta != INVALID) {
+                    moved_g = _last_meta / GROUP_SIZE;
+                    moved_i = _last_meta % GROUP_SIZE;
                     EMH9_ASSERT(_blocks[moved_g].index[moved_i] == last);
                 } else {
                     slot_of_value(hash_key(_pairs[last].first), last, moved_g, moved_i);
@@ -2257,6 +2290,9 @@ private:
         const size_type idx = blocks[g].index[i];
         const size_type last = _num_filled - 1;
 
+        // Erasing the tail removes the recorded element; erasing another slot
+        // moves the tail away, so the new tail's slot is unknown either way.
+        _last_meta = INVALID;
         blocks[g].fingerprints[i] = 0;
 
         if (idx != last) {
@@ -2287,6 +2323,8 @@ private:
         // as in erase_slot(): the group base would otherwise be reloaded.
         const uint8_t fp = blocks[g].fingerprints[i];
         const size_type idx = blocks[g].index[i];
+        if (_last_meta == static_cast<uint32_t>(g * GROUP_SIZE + i))
+            _last_meta = static_cast<uint32_t>(home * GROUP_SIZE + e);
         // The element now sits at home, so it no longer probes past any group.
         unmark_path(blocks, _num_groups, _mask, static_cast<uint8_t>(fp) & 7, home, g);
         hb.fingerprints[e] = fp;

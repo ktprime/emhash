@@ -247,3 +247,26 @@ static EMH_INLINE auto emilib_hash_of(const Hasher& hasher, const K& key) -> dec
     }
     return hasher(key);
 }
+
+// Detects Boost/ankerl-style hash quality opt-in:
+//   using is_avalanching = void;          // always true
+//   using is_avalanching = std::true_type; // or std::false_type
+// Hashing a well-mixed descriptor skips the internal Fibonacci mixing and
+// derives home bucket and fingerprint from disjoint bit ranges of its output.
+template <typename...> struct emilib_void_type {
+    using type = void;
+};
+template <typename... Ts> using emilib_void_t = typename emilib_void_type<Ts...>::type;
+
+template <typename Member> struct emilib_avalanching_value {
+    static constexpr bool value = static_cast<bool>(Member::value);
+};
+template <> struct emilib_avalanching_value<void> {
+    static constexpr bool value = true;
+};
+
+template <typename Hash, typename = void> struct emilib_is_avalanching : std::false_type {};
+
+template <typename Hash>
+struct emilib_is_avalanching<Hash, emilib_void_t<typename Hash::is_avalanching>>
+    : std::integral_constant<bool, emilib_avalanching_value<typename Hash::is_avalanching>::value> {};

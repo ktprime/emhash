@@ -586,6 +586,12 @@ public:
     void max_load_factor(float mlf) {
         if (mlf <= 0.999f && mlf > EMH_MIN_LOAD_FACTOR) {
             _mlf = static_cast<uint32_t>((1 << 28) / mlf);
+            if (_num_buckets != 0) {
+                const auto need_size = static_cast<size_type>(static_cast<double>(_num_buckets) * max_load_factor()) +
+                                       PAIRS_CAPACITY_BUFFER;
+                if (need_size > _pairs_capacity)
+                    realloc_pairs(need_size);
+            }
         }
     }
 
@@ -1491,6 +1497,27 @@ public:
             _index[bucket] = {bucket, slot | (static_cast<size_type>(key_hash) & ~_mask)};
         }
         return true;
+    }
+
+    // Grow the dense pair buffer without touching the index: slot numbers are
+    // unchanged, so only the storage pointer/capacity move. Used when
+    // max_load_factor() is raised after the table was already allocated.
+    void realloc_pairs(size_type need_size) {
+        auto new_pairs = alloc_bucket(need_size);
+        if (is_trivially_copyable()) {
+            if (_pairs)
+                memcpy(reinterpret_cast<char*>(new_pairs), reinterpret_cast<char*>(_pairs),
+                       _num_filled * sizeof(value_type));
+        } else {
+            for (size_type slot = 0; slot < _num_filled; slot++) {
+                emh_construct_noexcept([&] { new (new_pairs + slot) value_type(std::move(_pairs[slot])); });
+                if (need_explicit_dtor())
+                    _pairs[slot].~value_type();
+            }
+        }
+        dealloc_bucket(_pairs, _pairs_capacity);
+        _pairs = new_pairs;
+        _pairs_capacity = need_size;
     }
 
     void rebuild(size_type num_buckets, size_type required_buckets, size_type old_num_buckets) {

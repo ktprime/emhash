@@ -164,6 +164,13 @@ public:
     using key_equal = EqT;
     using allocator_type = AllocT;
 
+    // Spread the hasher output over the full bucket space instead of using its
+    // low bits directly: weak/low-bit-focused hashers (and dense integer keys)
+    // otherwise collapse every key into a small subset of home buckets.
+    static EMH_INLINE size_t main_bucket_from_hash(uint64_t key_hash) noexcept {
+        return static_cast<size_t>((key_hash * UINT64_C(0x9E3779B97F4A7C15)) >> 32);
+    }
+
     template <typename UType, typename std::enable_if<!std::is_integral<UType>::value, int8_t>::type = 0>
     EMH_INLINE int8_t hash_key2(size_t& main_bucket, const UType& key) const {
         EMH_MSAN_UNPOISON(&key, sizeof(key));
@@ -171,22 +178,45 @@ public:
             EMH_MSAN_UNPOISON(key.data(), key.size());
         }
         const auto key_hash = _hasher(key);
-        main_bucket = static_cast<size_t>(key_hash & _mask);
-        main_bucket -= main_bucket % simd_bytes;
-        return fp_from_hash(key_hash);
+        if constexpr (emilib_is_avalanching<HashT>::value) {
+            const auto uhash = static_cast<uint64_t>(key_hash);
+            main_bucket = static_cast<size_t>(uhash) & _mask & ~static_cast<size_t>(simd_bytes - 1);
+            int h8;
+            if constexpr (sizeof(key_hash) >= 8)
+                h8 = static_cast<int>(uhash >> 56);
+            else
+                h8 = static_cast<int>((uhash >> 24) & 0xFF);
+            return static_cast<int8_t>(h8 - 3 * (h8 >= 253) + static_cast<int>(EFILLED));
+        } else {
+            const auto mixed = static_cast<uint64_t>(key_hash) * UINT64_C(0x9E3779B97F4A7C15);
+            main_bucket = static_cast<size_t>(mixed >> 32) & _mask & ~static_cast<size_t>(simd_bytes - 1);
+            const auto h8 = static_cast<int>(mixed >> 56);
+            return static_cast<int8_t>(h8 - 3 * (h8 >= 253) + static_cast<int>(EFILLED));
+        }
     }
 
     template <typename UType, typename std::enable_if<std::is_integral<UType>::value, int8_t>::type = 0>
     EMH_INLINE int8_t hash_key2(size_t& main_bucket, const UType& key) const {
+        EMH_MSAN_UNPOISON(&key, sizeof(key));
         const auto key_hash = _hasher(key);
-        main_bucket = static_cast<size_t>(key_hash & _mask);
-        main_bucket -= main_bucket % simd_bytes;
-        // Integral keys: fingerprint from the raw key with one Fibonacci multiply and a
-        // modulo (emilib_fp_from_key, config.h) -- std::hash is the identity in practice,
-        // so any fold of the bucket hash collapses to few fingerprints for dense key
-        // ranges, while the multiply spreads every input bit into 253 distinct
-        // fingerprints independent of the hasher.
-        return emilib_fp_from_key(key, static_cast<int>(EFILLED));
+        if constexpr (emilib_is_avalanching<HashT>::value) {
+            const auto uhash = static_cast<uint64_t>(key_hash);
+            main_bucket = static_cast<size_t>(uhash) & _mask & ~static_cast<size_t>(simd_bytes - 1);
+            int h8;
+            if constexpr (sizeof(key_hash) >= 8)
+                h8 = static_cast<int>(uhash >> 56);
+            else
+                h8 = static_cast<int>((uhash >> 24) & 0xFF);
+            return static_cast<int8_t>(h8 - 3 * (h8 >= 253) + static_cast<int>(EFILLED));
+        } else {
+            const auto mixed = static_cast<uint64_t>(key_hash) * UINT64_C(0x9E3779B97F4A7C15);
+            main_bucket = static_cast<size_t>(mixed >> 32) & _mask & ~static_cast<size_t>(simd_bytes - 1);
+            // Integral keys: fingerprint from the raw key with one Fibonacci multiply so
+            // dense key ranges keep 253 distinct fingerprints independent of the hasher.
+            const auto key_mixed = static_cast<uint64_t>(key) * UINT64_C(0x9E3779B97F4A7C15);
+            const auto h8 = static_cast<int>(key_mixed >> 56);
+            return static_cast<int8_t>(h8 - 3 * (h8 >= 253) + static_cast<int>(EFILLED));
+        }
     }
 
     // Non-integral keys: the hash is already well mixed (std::hash<std::string> is a
@@ -369,12 +399,10 @@ public:
     HashMap(const HashMap& other)
         : _hasher(other._hasher), _eq(other._eq),
           _alloc(RawAllocTraits::select_on_container_copy_construction(other._alloc)) {
-        rehash(1);
         clone(other);
     }
 
     HashMap(const HashMap& other, const AllocT& alloc) : _hasher(other._hasher), _eq(other._eq), _alloc(alloc) {
-        rehash(1);
         clone(other);
     }
 
@@ -400,8 +428,7 @@ public:
                 HashMap tmp(other, other.get_allocator());
                 swap(tmp);
             } else {
-                HashMap tmp(other, get_allocator());
-                swap(tmp);
+                clone(other);
             }
         }
         return *this;
@@ -424,8 +451,35 @@ public:
     [[nodiscard]] allocator_type get_allocator() const noexcept { return allocator_type(_alloc); }
 
     void clone(const HashMap& other) {
+        if (this == &other)
+            return;
+
         if (other.size() == 0) {
             clear();
+            if (_num_buckets == 0)
+                rehash(simd_bytes);
+            return;
+        }
+
+        if constexpr (is_trivially_copyable()) {
+            if (other._num_buckets != _num_buckets) {
+                // Release the old block BEFORE zeroing _num_buckets: the deallocation element
+                // count is derived from it, so it must still hold the old capacity here.
+                release_buffers();
+                _num_filled = 0;
+                rehash(other._num_buckets);
+            }
+#if defined(EMH_MAP3_SPLIT_ALLOC)
+            memcpy(_buffer, other._buffer, states_alloc_size(_num_buckets));
+            memcpy(_pairs_buffer, other._pairs_buffer, pairs_alloc_size(_num_buckets));
+#else
+            // Copy the entire buffer: states + sentinel + pairs + sentinel pair
+            const auto sz = buffer_size();
+            memcpy(_buffer, other._buffer, sz);
+#endif
+            _num_filled = other._num_filled;
+            _max_probe_length = other._max_probe_length;
+            _mlf = other._mlf;
             return;
         }
 
@@ -439,28 +493,16 @@ public:
             rehash(other._num_buckets);
         }
 
-        if (is_trivially_copyable()) {
-#if defined(EMH_MAP3_SPLIT_ALLOC)
-            memcpy(_buffer, other._buffer, states_alloc_size(_num_buckets));
-            memcpy(_pairs_buffer, other._pairs_buffer, pairs_alloc_size(_num_buckets));
-#else
-            // Copy the entire buffer: states + sentinel + pairs + sentinel pair
-            const auto sz = buffer_size();
-            memcpy(_buffer, other._buffer, sz);
-#endif
-            _num_filled = other._num_filled;
-        } else {
-            // Copy live pairs one by one and publish each state after its pair is constructed.
-            for (auto it = other.cbegin(); it.bucket() != _num_buckets; ++it) {
-                const auto bucket = it.bucket();
-                emh_construct_noexcept([&] { new (&pair_at(bucket)) PairT(*it); });
-                _states[bucket] = other._states[bucket];
-                ++_num_filled;
-            }
-            _num_filled = other._num_filled;
-            // Copy states section (including sentinel)
-            memcpy(_states, other._states, _num_buckets + simd_bytes);
+        // Copy live pairs one by one and publish each state after its pair is constructed.
+        for (auto it = other.cbegin(); it.bucket() != _num_buckets; ++it) {
+            const auto bucket = it.bucket();
+            emh_construct_noexcept([&] { new (&pair_at(bucket)) PairT(*it); });
+            _states[bucket] = other._states[bucket];
+            ++_num_filled;
         }
+        _num_filled = other._num_filled;
+        // Copy states section (including sentinel)
+        memcpy(_states, other._states, _num_buckets + simd_bytes);
 
         _max_probe_length = other._max_probe_length;
         _mlf = other._mlf;
@@ -998,7 +1040,7 @@ public:
         memset(_states + num_buckets, State::SENTINEL, simd_bytes);
 
         // Zero-initialize sentinel pair for trivially copyable types
-        if (is_trivially_copyable())
+        if constexpr (is_trivially_copyable())
             memset(reinterpret_cast<char*>(&_pairs[num_buckets]), 0, sizeof(PairT));
 
 #if EMH_STATIS
@@ -1015,7 +1057,7 @@ public:
                 set_states(bucket, key_h2);
                 emh_construct_noexcept([&] { new (&pair_at(bucket)) PairT(std::move(src_pair)); });
                 _num_filled++;
-                if (need_explicit_dtor())
+                if constexpr (need_explicit_dtor())
                     src_pair.~PairT();
             }
         }
@@ -1038,7 +1080,7 @@ private:
     // convert to a bucket index and erase the wrong element)
     void _erase(size_t bucket) noexcept {
         _num_filled -= 1;
-        if (need_explicit_dtor())
+        if constexpr (need_explicit_dtor())
             pair_at(bucket).~PairT();
 #if 1
         const auto gbucket = bucket / simd_bytes * simd_bytes;
@@ -1160,6 +1202,7 @@ private:
         const auto key_h2 = hash_key2(main_bucket, key);
         const auto filled = EM3_SET1_EPI8(key_h2);
         auto next_bucket = main_bucket;
+        const auto max_probe = _max_probe_length;
 
         do {
             const auto vec = EM3_LOAD_EPI8(reinterpret_cast<const decltype(&simd_empty)>(&_states[next_bucket]));
@@ -1177,19 +1220,17 @@ private:
             const auto maske = static_cast<size_t>(EM3_MOVEMASK_EPI8(EM3_CMPEQ_EPI8(vec, simd_empty)));
             if (maske)
                 return _num_buckets;
-            if (offset >= _max_probe_length)
+            if (offset >= max_probe)
                 return _num_buckets;
             next_bucket = get_next_bucket(next_bucket, ++offset);
         } while (true);
-
-        return _num_buckets;
     }
 
     // Find the bucket with this key, or return a good empty bucket to place the key in.
     // In the later case, the bucket is expected to be filled.
     template <typename K> EMH_INLINE size_t find_or_allocate(const K& key, bool& bnew) noexcept {
         const size_t required_buckets = static_cast<size_t>(static_cast<uint64_t>(_num_filled) * _mlf >> 28);
-        if (required_buckets >= _num_buckets)
+        if (EMH_UNLIKELY(required_buckets >= _num_buckets))
             rehash(required_buckets + 2);
 
         size_t main_bucket;
@@ -1198,12 +1239,12 @@ private:
         const auto filled = EM3_SET1_EPI32(0x01010101u * static_cast<uint8_t>(key_h2));
         auto next_bucket = main_bucket;
         size_t offset = 0u;
+        const auto max_probe = _max_probe_length;
         constexpr size_t chole = static_cast<size_t>(-1);
         size_t hole = chole;
 
         do {
             const auto vec = EM3_LOAD_EPI8(reinterpret_cast<const decltype(&simd_empty)>(&_states[next_bucket]));
-#if 1
             auto maskf = static_cast<size_t>(EM3_MOVEMASK_EPI8(EM3_CMPEQ_EPI8(vec, filled)));
             // 1. find filled
             while (maskf != 0) {
@@ -1215,29 +1256,26 @@ private:
                 }
                 maskf &= maskf - 1;
             }
-#endif
 
             if (hole == chole) {
                 // 2. find the first empty-or-deleted slot
                 const auto maskhole = static_cast<size_t>(EM3_MOVEMASK_EPI8(EM3_CMPGT_EPI8(simd_filled, vec)));
-                if (maskhole) {
-                    // if the group contains an empty slot we can stop here,
-                    // otherwise remember the first tombstone and keep probing
-                    const auto maske = static_cast<size_t>(EM3_MOVEMASK_EPI8(EM3_CMPEQ_EPI8(vec, simd_empty)));
-                    if (maske) {
-                        const auto hslot = CTZ(maskhole);
-                        const auto hbucket = next_bucket + hslot;
-                        set_states(hbucket, key_h2);
-                        return hbucket;
-                    }
-                    hole = next_bucket + CTZ(maskhole);
+                const auto maske = static_cast<size_t>(EM3_MOVEMASK_EPI8(EM3_CMPEQ_EPI8(vec, simd_empty)));
+                if (maske) {
+                    const auto hbucket = next_bucket + CTZ(maskhole);
+                    set_states(hbucket, key_h2);
+                    return hbucket;
                 }
+                if (maskhole)
+                    hole = next_bucket + CTZ(maskhole);
             }
 
             // 4. next round
+            if (offset >= max_probe)
+                break;
             next_bucket = get_next_bucket(next_bucket, ++offset);
 
-        } while (offset <= _max_probe_length);
+        } while (true);
 
         if (hole != chole) {
             set_states(hole, key_h2);
@@ -1261,33 +1299,29 @@ private:
     }
 
     size_t find_empty_slot(size_t next_bucket, size_t offset) noexcept {
-        do {
+        for (;;) {
             const auto maske = empty_delete(next_bucket);
             if (maske) {
                 const auto slot = CTZ(maske);
                 const auto ebucket = next_bucket + slot;
                 prefetch_write(reinterpret_cast<char*>(&pair_at(ebucket)));
-                if (offset > _max_probe_length)
-                    set_offset(offset);
+                set_offset(offset > _max_probe_length ? offset : _max_probe_length);
                 return ebucket;
             }
             next_bucket = get_next_bucket(next_bucket, static_cast<size_t>(++offset));
-        } while (true);
-
-        return 0;
+        }
     }
 
     size_t find_filled_slot(size_t next_bucket) const noexcept {
         if (EMH_UNLIKELY(_num_filled == 0))
             return _num_buckets;
         // next_bucket -= next_bucket % simd_bytes;
-        while (true) {
+        for (;;) {
             const auto maske = filled_mask(next_bucket);
             if (maske)
                 return next_bucket + CTZ(maske);
             next_bucket += simd_bytes;
         }
-        return 0;
     }
 
 private:
